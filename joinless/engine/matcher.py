@@ -41,6 +41,13 @@ smaller holds fewer than half the records of the smaller training table
 (``full_context``) are scored by the short-list classifier; larger ones as whole
 tables. ``short_lists=0`` keeps only the whole-table classifier.
 
+**Lists never seen.** Two options trade some accuracy on the lists a matcher was
+fitted on for steadier behaviour on others. ``monotone=True`` holds the classifiers to
+:func:`joinless.engine.features.monotone_direction`: similarities can only raise a
+probability and conflicts only lower it, so a quirk of one source cannot be learned.
+``context=False`` drops the context features, whose meaning depends on how dense a
+list is in near-duplicates: a pair then scores the same whatever else its lists hold.
+
 ``link`` runs blocking (:mod:`joinless.engine.blocking`), scores every candidate, and
 optionally keeps one link per record (:mod:`joinless.engine.assign`). It returns every
 candidate not answered ``non-match`` by the thresholds; a pair that loses a one-to-one
@@ -79,6 +86,7 @@ Array = np.ndarray[Any, Any]
 _FORMAT = "joinless.engine.Matcher/2"
 _PAIR_CHUNK = 50_000
 _SIZE_COLUMNS = ("all__context_alternatives", "all__context_records")
+_CONTEXT_COLUMNS = "all__context_"
 _RESAMPLES = 200
 _RELIABLE_WIN = 0.95
 
@@ -216,6 +224,7 @@ class Matcher:
         known_entities: bool | None = None,
         entity_classifier: bool | None = None,
         monotone: bool = False,
+        context: bool = True,
         short_lists: float = 1.0,
         short_list_sizes: tuple[int, int] = (2, 2000),
         min_calibration_points: int = 10,
@@ -237,6 +246,7 @@ class Matcher:
             "random_state": random_state,
         }
         self.monotone = monotone
+        self.context = context
         self.top_k = top_k
         self.max_assignment_size = max_assignment_size
         self.known_entities = known_entities
@@ -283,9 +293,10 @@ class Matcher:
         x_valid, y_valid = self._design(features, lt, rt, pl, pr, valid)
         (tl, tr), (vl, vr) = (self._rows(lt, rt, pairs) for pairs in (train, valid))
         # The whole-table classifier never meets a thin context, so it is not given
-        # the columns that describe one.
+        # the columns that describe one; without context, it is given none at all.
+        dropped = _SIZE_COLUMNS if self.context else _CONTEXT_COLUMNS
         self.columns = np.array(
-            [k for k, n in enumerate(features.names) if not n.startswith(_SIZE_COLUMNS)]
+            [k for k, n in enumerate(features.names) if not n.startswith(dropped)]
         )
         x_whole, x_whole_valid = x_train[:, self.columns], x_valid[:, self.columns]
         # Each block of label-memory features: (name, train columns, valid columns).
@@ -405,17 +416,33 @@ class Matcher:
         x_check, of_check = self._short_lists(features, pl, pr, vl, vr, 1)
         x_check = np.vstack([x_check, features.alone(x_valid)])
         of_check = np.concatenate([of_check, np.arange(len(vl))])
+        columns = (
+            None
+            if self.context
+            else np.array(
+                [
+                    k
+                    for k, n in enumerate(features.names)
+                    if not n.startswith(_CONTEXT_COLUMNS)
+                ]
+            )
+        )
+        if columns is not None:
+            x_fit, x_check = x_fit[:, columns], x_check[:, columns]
         x_fit = np.column_stack([x_fit, *(block[rows] for block in known_train)])
         x_check = np.column_stack(
             [x_check, *(block[of_check] for block in known_valid)]
         )
+        names = (
+            features.names if columns is None else [features.names[k] for k in columns]
+        )
         classifier = self._classifier(
-            features.names, sum(block.shape[1] for block in known_train)
+            names, sum(block.shape[1] for block in known_train)
         )
         classifier.fit(x_fit, y_train[rows])
         raw = classifier.predict_proba(x_check)[:, 1]
         calibrator, thresholds = self._calibrate(raw, y_valid[of_check])
-        return _Regime(classifier, calibrator, thresholds, None)
+        return _Regime(classifier, calibrator, thresholds, columns)
 
     def _classifier(
         self, names: Sequence[str], extra: int

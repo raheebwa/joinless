@@ -667,3 +667,29 @@ def test_by_default_the_classifier_is_free_to_learn_any_direction(
 ) -> None:
     assert fitted.classifier is not None
     assert fitted.classifier.monotonic_cst is None
+
+
+def test_without_context_a_pair_scores_the_same_whatever_else_its_lists_hold(
+    variants: Variants,
+) -> None:
+    matcher = Matcher(
+        Schema([FieldSpec("record", kind="text")]),
+        known_entities=False,
+        entity_classifier=False,
+        context=False,
+    ).fit(variants.left, variants.right, variants.train, variants.valid)
+    names = matcher.features.names if matcher.features is not None else []
+    assert any(n.startswith("all__context") for n in names)
+    first = _in_short_lists(matcher, variants, without_matches=False, seed=0)
+    second = _in_short_lists(matcher, variants, without_matches=True, seed=1)
+    assert [s.probability for s in first] == [s.probability for s in second]
+    whole = matcher.score_pairs(variants.left, variants.right, variants.test)
+    assert len({round(s.probability, 6) for s in whole}) > 3
+
+
+def test_with_context_a_pair_scores_differently_among_different_records(
+    variants: Variants, flat: Matcher
+) -> None:
+    first = _in_short_lists(flat, variants, without_matches=False, seed=0)
+    second = _in_short_lists(flat, variants, without_matches=True, seed=1)
+    assert [s.probability for s in first] != [s.probability for s in second]
