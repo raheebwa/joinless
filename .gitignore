@@ -28,3 +28,7 @@ models/
 .coverage
 .coverage.*
 htmlcov/
+
+# Try-it page build outputs
+demo/site/*.whl
+demo/site/model.jl
