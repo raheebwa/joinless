@@ -85,3 +85,19 @@ def test_perfectly_separated_scores_leave_no_unsure_band() -> None:
 def test_scores_with_one_label_only_cannot_be_fitted() -> None:
     with pytest.raises(ValueError, match="both"):
         Thresholds.fit(np.array([0.1, 0.2]), np.array([1, 1]))
+
+
+def test_a_confident_answer_never_contradicts_the_forced_label() -> None:
+    # Negatives crowd the middle, so the non-match band alone would reach above the
+    # max-F1 cut; a pair answered non-match must still carry the forced label 0.
+    rng = np.random.default_rng(3)
+    p = np.concatenate([rng.uniform(0.0, 0.6, 400), rng.uniform(0.3, 1.0, 40)])
+    y = np.concatenate([np.zeros(400, dtype=int), np.ones(40, dtype=int)])
+    for target in (0.5, 0.8, 0.9, 0.98):
+        t = Thresholds.fit(p, y, target_precision=target)
+        assert t.low <= t.forced <= t.high
+        for q in np.linspace(0.0, 1.0, 201):
+            decision, _ = t.decide(float(q))
+            forced = q >= t.forced
+            assert not (decision is Decision.MATCH and not forced)
+            assert not (decision is Decision.NON_MATCH and forced)

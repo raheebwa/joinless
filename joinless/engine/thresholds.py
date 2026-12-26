@@ -80,9 +80,11 @@ class Thresholds:
         true_non_matches = below - positives_below[below]
         good = (below > 0) & (true_non_matches >= target_precision * below)
         low = float(low_cuts[good].max()) if good.any() else 0.0
+        # A confident answer must agree with the forced label, so the forced cut sits
+        # inside the unsure band; narrowing a band only raises its precision.
         return cls(
             forced=forced,
-            low=min(low, high),
-            high=high,
+            low=min(low, high, forced),
+            high=max(high, forced),
             target_precision=target_precision,
         )
