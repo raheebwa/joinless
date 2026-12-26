@@ -1,0 +1,17 @@
+.git
+.venv
+**/__pycache__
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+.coverage
+benchmarks
+docs
+examples
+scorer
+scripts
+spikes
+tests
+models
+*.jl

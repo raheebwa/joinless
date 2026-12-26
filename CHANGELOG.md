@@ -12,7 +12,18 @@ warns nobody.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `joinless engine fit | link | score` drive the matching engine from JSON Lines or
+  CSV files ([docs/engine/serving.md](docs/engine/serving.md)).
+- `joinless serve`: a self-hosted, standard-library HTTP server with `/v1/score`,
+  `/v1/link`, `/v1/screen`, `/v1/model` and `/healthz`, bound to localhost by
+  default, and a `Dockerfile` for it.
+- The sanctions-name edition `joinless.engine.sanctions` and `joinless engine screen`:
+  screening against the OFAC SDN and UK Sanctions List read from local files, with
+  `scripts/fetch_sanctions_lists.py` to download them and a synthetic alias evaluation
+  ([docs/engine/sanctions.md](docs/engine/sanctions.md)).
+- `anyascii` (ISC) in the `engine` extra, for transliteration.
 
 ## [0.1.0] - 2026-08-14
 

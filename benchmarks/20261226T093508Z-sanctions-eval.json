@@ -1,0 +1,421 @@
+{
+  "created_at": "2026-12-26T09:35:08+00:00",
+  "environment": {
+    "cpu_count": 4,
+    "machine": "x86_64",
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "packages": {
+      "anyascii": "0.3.3",
+      "joinless": "0.1.0",
+      "rapidfuzz": "4.0.1"
+    },
+    "processor": "x86_64",
+    "python": "3.13.18"
+  },
+  "kind": "sanctions-synthetic-alias-evaluation",
+  "lists": {
+    "uk-sanctions-list": {
+      "attribution": "Contains public sector information licensed under the Open Government Licence v3.0.",
+      "fetched_at": "2026-12-26T09:34:38+00:00",
+      "files": {
+        "UK-Sanctions-List.csv": {
+          "bytes": 50665292,
+          "sha256": "35b215bff9583954cb0b6b3eaef0b85f2f43052e85a04691916d1e3ce6a05d7c",
+          "url": "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv"
+        }
+      },
+      "licence": "Open Government Licence v3.0",
+      "publisher": "UK Foreign, Commonwealth and Development Office"
+    },
+    "us-ofac-sdn": {
+      "fetched_at": "2026-12-26T09:34:37+00:00",
+      "files": {
+        "ADD.CSV": {
+          "bytes": 1699674,
+          "sha256": "e834a2499f5079d9dde18a407755848c7984dd4c730e0c7673f2c9357302bb93",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ADD.CSV"
+        },
+        "ALT.CSV": {
+          "bytes": 1066567,
+          "sha256": "311110463230496d876ea15dab1030d7aae84e05d73ae9a08938389cbfffc59d",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ALT.CSV"
+        },
+        "SDN.CSV": {
+          "bytes": 5873521,
+          "sha256": "067395a42033cca889fc746155a93f79a566d625c94673ae0e34c12714ceb0f8",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV"
+        }
+      },
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "publisher": "US Department of the Treasury, Office of Foreign Assets Control"
+    }
+  },
+  "negatives_per_split": 2000,
+  "not": "This is not the OpenSanctions benchmark; no labelled pairs are used.",
+  "results": {
+    "uk-sanctions-list": {
+      "entries": 6478,
+      "ms_per_query": 5.54,
+      "names": 15964,
+      "negatives_available": 5857,
+      "report": {
+        "at_review_rates": [
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.3961499493414387,
+              "review_rate": 0.005,
+              "threshold": 0.9624322176918958
+            },
+            "target_review_rate": 0.005,
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.4062821833161689,
+              "review_rate": 0.003,
+              "threshold": 0.9624322176918958
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.49442755825734547,
+              "review_rate": 0.01,
+              "threshold": 0.9440622900435381
+            },
+            "target_review_rate": 0.01,
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.5118434603501545,
+              "review_rate": 0.009,
+              "threshold": 0.9440622900435381
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.5298885511651469,
+              "review_rate": 0.02,
+              "threshold": 0.9310120168382203
+            },
+            "target_review_rate": 0.02,
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.5478887744593203,
+              "review_rate": 0.018,
+              "threshold": 0.9310120168382203
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.5810536980749746,
+              "review_rate": 0.05,
+              "threshold": 0.8997380201304922
+            },
+            "target_review_rate": 0.05,
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.6014418125643667,
+              "review_rate": 0.053,
+              "threshold": 0.8997380201304922
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.6200607902735562,
+              "review_rate": 0.1,
+              "threshold": 0.8753536644432732
+            },
+            "target_review_rate": 0.1,
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.6436663233779608,
+              "review_rate": 0.1075,
+              "threshold": 0.8753536644432732
+            }
+          }
+        ],
+        "at_thresholds": {
+          "match": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.5096251266464032,
+              "review_rate": 0.013,
+              "threshold": 0.94
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.525231719876416,
+              "review_rate": 0.0095,
+              "threshold": 0.94
+            }
+          },
+          "review": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1974,
+              "recall": 0.6727456940222898,
+              "review_rate": 0.2945,
+              "threshold": 0.83
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 1942,
+              "recall": 0.6889804325437693,
+              "review_rate": 0.3035,
+              "threshold": 0.83
+            }
+          }
+        },
+        "cases": {
+          "dev:alias:organization": 545,
+          "dev:alias:person": 1415,
+          "dev:alias:vessel": 14,
+          "dev:negative:surname-swap": 1408,
+          "dev:negative:word-swap": 592,
+          "test:alias:organization": 532,
+          "test:alias:person": 1381,
+          "test:alias:vessel": 29,
+          "test:negative:surname-swap": 1391,
+          "test:negative:word-swap": 609
+        },
+        "test_at_review_rates_spelling_variants": [
+          {
+            "recall": 0.5328368314150305,
+            "target_review_rate": 0.005
+          },
+          {
+            "recall": 0.6675693974272173,
+            "target_review_rate": 0.01
+          },
+          {
+            "recall": 0.7142857142857143,
+            "target_review_rate": 0.02
+          },
+          {
+            "recall": 0.7826675693974272,
+            "target_review_rate": 0.05
+          },
+          {
+            "recall": 0.8320920785375762,
+            "target_review_rate": 0.1
+          }
+        ],
+        "test_positive_wrong_entry_at_match": 0.03038105046343975,
+        "test_recall_at_review_by_family": {
+          "alias:organization": 0.43045112781954886,
+          "alias:person": 0.8008689355539464,
+          "alias:vessel": 0.10344827586206896
+        },
+        "test_recall_at_review_by_stratum": {
+          "different-name": 0.07956989247311828,
+          "spelling-variant": 0.8808395396073121
+        },
+        "test_top1_accuracy": 0.7481977342945417
+      },
+      "seconds_screening": 43.8,
+      "thresholds_from_dev_rules": {
+        "match": 0.9624322176918958,
+        "review": 0.8804878048780488
+      }
+    },
+    "us-ofac-sdn": {
+      "entries": 19635,
+      "ms_per_query": 10.46,
+      "names": 31686,
+      "negatives_available": 17620,
+      "report": {
+        "at_review_rates": [
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.3229420360448125,
+              "review_rate": 0.005,
+              "threshold": 0.9422889447122995
+            },
+            "target_review_rate": 0.005,
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.3478473581213307,
+              "review_rate": 0.013,
+              "threshold": 0.9422889447122995
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.3451047247929859,
+              "review_rate": 0.01,
+              "threshold": 0.9374520393553837
+            },
+            "target_review_rate": 0.01,
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.3703522504892368,
+              "review_rate": 0.0165,
+              "threshold": 0.9374520393553837
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.3877252800779347,
+              "review_rate": 0.02,
+              "threshold": 0.9245147558951705
+            },
+            "target_review_rate": 0.02,
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.4146281800391389,
+              "review_rate": 0.0245,
+              "threshold": 0.9245147558951705
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.44812469556746226,
+              "review_rate": 0.05,
+              "threshold": 0.9017540620119556
+            },
+            "target_review_rate": 0.05,
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.4796966731898239,
+              "review_rate": 0.0515,
+              "threshold": 0.9017540620119556
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.49926936190940086,
+              "review_rate": 0.1,
+              "threshold": 0.882007085933198
+            },
+            "target_review_rate": 0.1,
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.5276418786692759,
+              "review_rate": 0.0955,
+              "threshold": 0.882007085933198
+            }
+          }
+        ],
+        "at_thresholds": {
+          "match": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.3360935216755967,
+              "review_rate": 0.009,
+              "threshold": 0.94
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.36032289628180036,
+              "review_rate": 0.0145,
+              "threshold": 0.94
+            }
+          },
+          "review": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4106,
+              "recall": 0.5959571358986848,
+              "review_rate": 0.3255,
+              "threshold": 0.83
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 4088,
+              "recall": 0.6110567514677103,
+              "review_rate": 0.315,
+              "threshold": 0.83
+            }
+          }
+        },
+        "cases": {
+          "dev:alias:aircraft": 2,
+          "dev:alias:organization": 2225,
+          "dev:alias:person": 1809,
+          "dev:alias:vessel": 70,
+          "dev:negative:surname-swap": 856,
+          "dev:negative:word-swap": 1144,
+          "test:alias:organization": 2190,
+          "test:alias:person": 1825,
+          "test:alias:vessel": 73,
+          "test:negative:surname-swap": 846,
+          "test:negative:word-swap": 1154
+        },
+        "test_at_review_rates_spelling_variants": [
+          {
+            "recall": 0.478839590443686,
+            "target_review_rate": 0.005
+          },
+          {
+            "recall": 0.5088737201365188,
+            "target_review_rate": 0.01
+          },
+          {
+            "recall": 0.5692832764505119,
+            "target_review_rate": 0.02
+          },
+          {
+            "recall": 0.653924914675768,
+            "target_review_rate": 0.05
+          },
+          {
+            "recall": 0.7167235494880546,
+            "target_review_rate": 0.1
+          }
+        ],
+        "test_positive_wrong_entry_at_match": 0.021771037181996085,
+        "test_recall_at_review_by_family": {
+          "alias:organization": 0.4534246575342466,
+          "alias:person": 0.8202739726027397,
+          "alias:vessel": 0.1095890410958904
+        },
+        "test_recall_at_review_by_stratum": {
+          "different-name": 0.06994818652849741,
+          "spelling-variant": 0.8249146757679181
+        },
+        "test_top1_accuracy": 0.6675636007827789
+      },
+      "seconds_screening": 127.5,
+      "thresholds_from_dev_rules": {
+        "match": 0.9422889447122995,
+        "review": 0.8312499999999999
+      }
+    }
+  },
+  "seed": 0,
+  "shipped_thresholds": {
+    "match": 0.94,
+    "review": 0.83
+  }
+}
