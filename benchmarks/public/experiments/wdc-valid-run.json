@@ -1,0 +1,743 @@
+{
+  "python": "3.13.18",
+  "machine": "x86_64",
+  "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "results": [
+    {
+      "benchmark": "abt-buy",
+      "schema": {
+        "name": "name",
+        "description": "text",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 5743,
+        "valid": 1916
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9891417583110561,
+          "classifier": 0.9890452421126334,
+          "memory": 0.9932315995144503,
+          "memory+classifier": 0.9925948538514522
+        }
+      },
+      "valid": {
+        "precision": 0.9847715736040609,
+        "recall": 0.941747572815534,
+        "f1": 0.9627791563275434
+      },
+      "valid_crossfit": {
+        "f1": 0.9576059850374065
+      },
+      "three_way": {
+        "answered_share": 1.0,
+        "answered_accuracy": 0.9921711899791231,
+        "t_lo": 0.5,
+        "t_hi": 0.5,
+        "t_forced": 0.5
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.02,
+        "fit": 13.82,
+        "score_valid": 5.7,
+        "blocking": 0.0
+      },
+      "seed": 0
+    },
+    {
+      "benchmark": "abt-buy",
+      "schema": {
+        "name": "name",
+        "description": "text",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 5743,
+        "valid": 1916
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9891417583110561,
+          "classifier": 0.9890917277025286,
+          "memory": 0.99437258482923,
+          "memory+classifier": 0.9940856348908544
+        }
+      },
+      "valid": {
+        "precision": 0.9948717948717949,
+        "recall": 0.941747572815534,
+        "f1": 0.9675810473815462
+      },
+      "valid_crossfit": {
+        "f1": 0.9578163771712159
+      },
+      "three_way": {
+        "answered_share": 0.9973903966597077,
+        "answered_accuracy": 0.9942438513867086,
+        "t_lo": 0.4,
+        "t_hi": 0.9285714285714286,
+        "t_forced": 0.9285714285714286
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.02,
+        "fit": 15.01,
+        "score_valid": 4.0,
+        "blocking": 0.0
+      },
+      "seed": 1
+    },
+    {
+      "benchmark": "abt-buy",
+      "schema": {
+        "name": "name",
+        "description": "text",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 5743,
+        "valid": 1916
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9891417583110561,
+          "classifier": 0.98899685524716,
+          "memory": 0.9944557289225688,
+          "memory+classifier": 0.9935261415796053
+        }
+      },
+      "valid": {
+        "precision": 0.9849246231155779,
+        "recall": 0.9514563106796117,
+        "f1": 0.9679012345679012
+      },
+      "valid_crossfit": {
+        "f1": 0.9627791563275434
+      },
+      "three_way": {
+        "answered_share": 1.0,
+        "answered_accuracy": 0.9932150313152401,
+        "t_lo": 0.5,
+        "t_hi": 0.5,
+        "t_forced": 0.5
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.01,
+        "fit": 13.08,
+        "score_valid": 3.94,
+        "blocking": 0.0
+      },
+      "seed": 2
+    },
+    {
+      "benchmark": "amazon-google",
+      "schema": {
+        "title": "name",
+        "manufacturer": "name",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6874,
+        "valid": 2293
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.8479309284542711,
+          "classifier": 0.8399341414954512,
+          "memory": 0.8933700308420918,
+          "memory+classifier": 0.8804073181498492
+        }
+      },
+      "valid": {
+        "precision": 0.784,
+        "recall": 0.8376068376068376,
+        "f1": 0.8099173553719008
+      },
+      "valid_crossfit": {
+        "f1": 0.8049792531120332
+      },
+      "three_way": {
+        "answered_share": 0.9180113388573921,
+        "answered_accuracy": 0.9819477434679335,
+        "t_lo": 0.4918032786885246,
+        "t_hi": 1.0,
+        "t_forced": 0.4918032786885246
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.02,
+        "fit": 19.31,
+        "score_valid": 3.92,
+        "blocking": 0.0
+      },
+      "seed": 0
+    },
+    {
+      "benchmark": "amazon-google",
+      "schema": {
+        "title": "name",
+        "manufacturer": "name",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6874,
+        "valid": 2293
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.8479309284542711,
+          "classifier": 0.8382339766364839,
+          "memory": 0.8824794647006292,
+          "memory+classifier": 0.8707733922970234
+        }
+      },
+      "valid": {
+        "precision": 0.7433962264150943,
+        "recall": 0.8418803418803419,
+        "f1": 0.7895791583166333
+      },
+      "valid_crossfit": {
+        "f1": 0.7686116700201208
+      },
+      "three_way": {
+        "answered_share": 0.9097252507631923,
+        "answered_accuracy": 0.9822627037392138,
+        "t_lo": 0.42028985507246375,
+        "t_hi": 1.0,
+        "t_forced": 0.42028985507246375
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.02,
+        "fit": 18.28,
+        "score_valid": 3.81,
+        "blocking": 0.0
+      },
+      "seed": 1
+    },
+    {
+      "benchmark": "amazon-google",
+      "schema": {
+        "title": "name",
+        "manufacturer": "name",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6874,
+        "valid": 2293
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.8479309284542711,
+          "classifier": 0.8411791807647298,
+          "memory": 0.8814232421461579,
+          "memory+classifier": 0.8724787265907484
+        }
+      },
+      "valid": {
+        "precision": 0.75,
+        "recall": 0.8461538461538461,
+        "f1": 0.7951807228915663
+      },
+      "valid_crossfit": {
+        "f1": 0.7927565392354124
+      },
+      "three_way": {
+        "answered_share": 0.9167030091583079,
+        "answered_accuracy": 0.9823977164605138,
+        "t_lo": 0.4482758620689655,
+        "t_hi": 0.9761904761904762,
+        "t_forced": 0.4482758620689655
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.02,
+        "fit": 19.77,
+        "score_valid": 5.69,
+        "blocking": 0.0
+      },
+      "seed": 2
+    },
+    {
+      "benchmark": "walmart-amazon",
+      "schema": {
+        "title": "text",
+        "category": "name",
+        "brand": "name",
+        "modelno": "code",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6144,
+        "valid": 2049
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.941422993272169,
+          "classifier": 0.9403684777998211,
+          "memory": 0.9419219773264471,
+          "memory+classifier": 0.9413565624456282
+        }
+      },
+      "valid": {
+        "precision": 0.8994708994708994,
+        "recall": 0.8808290155440415,
+        "f1": 0.8900523560209425
+      },
+      "valid_crossfit": {
+        "f1": 0.8779220779220779
+      },
+      "three_way": {
+        "answered_share": 0.974621766715471,
+        "answered_accuracy": 0.9874812218327491,
+        "t_lo": 0.5,
+        "t_hi": 0.8,
+        "t_forced": 0.5
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.08,
+        "fit": 66.14,
+        "score_valid": 47.18,
+        "blocking": 0.0
+      },
+      "seed": 0
+    },
+    {
+      "benchmark": "walmart-amazon",
+      "schema": {
+        "title": "text",
+        "category": "name",
+        "brand": "name",
+        "modelno": "code",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6144,
+        "valid": 2049
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": true,
+        "valid_average_precision": {
+          "none": 0.941422993272169,
+          "classifier": 0.9379070154852158,
+          "memory": 0.9401401115268483,
+          "memory+classifier": 0.941917219530056
+        }
+      },
+      "valid": {
+        "precision": 0.875,
+        "recall": 0.9067357512953368,
+        "f1": 0.8905852417302799
+      },
+      "valid_crossfit": {
+        "f1": 0.8877551020408163
+      },
+      "three_way": {
+        "answered_share": 0.9726695949243533,
+        "answered_accuracy": 0.9904666332162569,
+        "t_lo": 0.5555555555555556,
+        "t_hi": 0.9583333333333334,
+        "t_forced": 0.5555555555555556
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.08,
+        "fit": 59.44,
+        "score_valid": 44.32,
+        "blocking": 0.0
+      },
+      "seed": 1
+    },
+    {
+      "benchmark": "walmart-amazon",
+      "schema": {
+        "title": "text",
+        "category": "name",
+        "brand": "name",
+        "modelno": "code",
+        "price": "number"
+      },
+      "pairs": {
+        "train": 6144,
+        "valid": 2049
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.941422993272169,
+          "classifier": 0.9392368088470844,
+          "memory": 0.9414274983530052,
+          "memory+classifier": 0.9392685291832866
+        }
+      },
+      "valid": {
+        "precision": 0.8994708994708994,
+        "recall": 0.8808290155440415,
+        "f1": 0.8900523560209425
+      },
+      "valid_crossfit": {
+        "f1": 0.8871391076115486
+      },
+      "three_way": {
+        "answered_share": 0.9775500244021474,
+        "answered_accuracy": 0.9875187219171243,
+        "t_lo": 0.6111111111111112,
+        "t_hi": 0.9285714285714286,
+        "t_forced": 0.6111111111111112
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.05,
+        "fit": 41.78,
+        "score_valid": 36.33,
+        "blocking": 0.0
+      },
+      "seed": 2
+    },
+    {
+      "benchmark": "dblp-scholar",
+      "schema": {
+        "title": "name",
+        "authors": "name",
+        "venue": "name",
+        "year": "number"
+      },
+      "pairs": {
+        "train": 17223,
+        "valid": 5742
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9940856679460642,
+          "classifier": 0.9909768019219254,
+          "memory": 0.9941775597601736,
+          "memory+classifier": 0.9890796314571919
+        }
+      },
+      "valid": {
+        "precision": 0.9777562862669246,
+        "recall": 0.9448598130841122,
+        "f1": 0.9610266159695817
+      },
+      "valid_crossfit": {
+        "f1": 0.9582938388625593
+      },
+      "three_way": {
+        "answered_share": 0.9940787182166493,
+        "answered_accuracy": 0.9875613174491941,
+        "t_lo": 0.5,
+        "t_hi": 0.75,
+        "t_forced": 0.5
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.17,
+        "fit": 317.25,
+        "score_valid": 115.02,
+        "blocking": 0.01
+      },
+      "seed": 0
+    },
+    {
+      "benchmark": "dblp-scholar",
+      "schema": {
+        "title": "name",
+        "authors": "name",
+        "venue": "name",
+        "year": "number"
+      },
+      "pairs": {
+        "train": 17223,
+        "valid": 5742
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9940856679460642,
+          "classifier": 0.9913714431231243,
+          "memory": 0.9944904669995742,
+          "memory+classifier": 0.9893251291043139
+        }
+      },
+      "valid": {
+        "precision": 0.9749276759884281,
+        "recall": 0.9448598130841122,
+        "f1": 0.9596582819174181
+      },
+      "valid_crossfit": {
+        "f1": 0.9560283687943263
+      },
+      "three_way": {
+        "answered_share": 0.997561825148032,
+        "answered_accuracy": 0.9863826815642458,
+        "t_lo": 0.5,
+        "t_hi": 0.5714285714285714,
+        "t_forced": 0.5
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.13,
+        "fit": 265.93,
+        "score_valid": 120.91,
+        "blocking": 0.01
+      },
+      "seed": 1
+    },
+    {
+      "benchmark": "dblp-scholar",
+      "schema": {
+        "title": "name",
+        "authors": "name",
+        "venue": "name",
+        "year": "number"
+      },
+      "pairs": {
+        "train": 17223,
+        "valid": 5742
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": false,
+        "valid_average_precision": {
+          "none": 0.9940856679460642,
+          "classifier": 0.9909671037773342,
+          "memory": 0.9944233579865991,
+          "memory+classifier": 0.9887654636454359
+        }
+      },
+      "valid": {
+        "precision": 0.9583718778908418,
+        "recall": 0.9682242990654205,
+        "f1": 0.9632728963272896
+      },
+      "valid_crossfit": {
+        "f1": 0.9602618045815802
+      },
+      "three_way": {
+        "answered_share": 0.9858934169278997,
+        "answered_accuracy": 0.9913442854619325,
+        "t_lo": 0.4864864864864865,
+        "t_hi": 0.7941176470588235,
+        "t_forced": 0.4864864864864865
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.13,
+        "fit": 321.18,
+        "score_valid": 125.57,
+        "blocking": 0.01
+      },
+      "seed": 2
+    },
+    {
+      "benchmark": "wdc-products",
+      "schema": {
+        "title": "name",
+        "brand": "name",
+        "description": "text",
+        "price": "number",
+        "priceCurrency": "categorical"
+      },
+      "pairs": {
+        "train": 19835,
+        "valid": 4500
+      },
+      "known_entities": {
+        "used": true,
+        "entity_classifier_used": true,
+        "valid_average_precision": {
+          "none": 0.6491218769790426,
+          "classifier": 0.8891473140589329,
+          "memory": 0.7899061109397356,
+          "memory+classifier": 0.8910912965278878
+        }
+      },
+      "valid": {
+        "precision": 0.8134920634920635,
+        "recall": 0.82,
+        "f1": 0.8167330677290837
+      },
+      "valid_crossfit": {
+        "f1": 0.8032128514056225
+      },
+      "three_way": {
+        "answered_share": 0.9048888888888889,
+        "answered_accuracy": 0.9828094302554028,
+        "t_lo": 0.37037037037037035,
+        "t_hi": 1.0,
+        "t_forced": 0.4307692307692308
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.08,
+        "fit": 178.68,
+        "score_valid": 59.37,
+        "blocking": 0.01
+      },
+      "seed": 0
+    },
+    {
+      "benchmark": "wdc-products",
+      "schema": {
+        "title": "name",
+        "brand": "name",
+        "description": "text",
+        "price": "number",
+        "priceCurrency": "categorical"
+      },
+      "pairs": {
+        "train": 19835,
+        "valid": 4500
+      },
+      "known_entities": {
+        "used": false,
+        "entity_classifier_used": true,
+        "valid_average_precision": {
+          "none": 0.6491218769790426,
+          "classifier": 0.8877454626644603,
+          "memory": 0.7958881734864524,
+          "memory+classifier": 0.8839528055240959
+        }
+      },
+      "valid": {
+        "precision": 0.8176352705410822,
+        "recall": 0.816,
+        "f1": 0.8168168168168168
+      },
+      "valid_crossfit": {
+        "f1": 0.8132530120481928
+      },
+      "three_way": {
+        "answered_share": 0.8648888888888889,
+        "answered_accuracy": 0.9879239465570401,
+        "t_lo": 0.3191489361702128,
+        "t_hi": 1.0,
+        "t_forced": 0.42857142857142855
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.06,
+        "fit": 155.99,
+        "score_valid": 65.27,
+        "blocking": 0.01
+      },
+      "seed": 1
+    },
+    {
+      "benchmark": "wdc-products",
+      "schema": {
+        "title": "name",
+        "brand": "name",
+        "description": "text",
+        "price": "number",
+        "priceCurrency": "categorical"
+      },
+      "pairs": {
+        "train": 19835,
+        "valid": 4500
+      },
+      "known_entities": {
+        "used": false,
+        "entity_classifier_used": true,
+        "valid_average_precision": {
+          "none": 0.6491218769790426,
+          "classifier": 0.8932889804963469,
+          "memory": 0.7896007285802985,
+          "memory+classifier": 0.8775819149426316
+        }
+      },
+      "valid": {
+        "precision": 0.8214285714285714,
+        "recall": 0.828,
+        "f1": 0.8247011952191236
+      },
+      "valid_crossfit": {
+        "f1": 0.8169014084507042
+      },
+      "three_way": {
+        "answered_share": 0.886,
+        "answered_accuracy": 0.9872084273890143,
+        "t_lo": 0.36082474226804123,
+        "t_hi": 1.0,
+        "t_forced": 0.41935483870967744
+      },
+      "blocking": {
+        "candidates": 0,
+        "recall": null
+      },
+      "seconds": {
+        "load": 0.1,
+        "fit": 145.67,
+        "score_valid": 52.78,
+        "blocking": 0.01
+      },
+      "seed": 2
+    }
+  ],
+  "note": "run_valid.py --seeds 0 1 2 --no-blocking, PYTHONPATH=worktree, OMP_NUM_THREADS=1; two invocations (abt-buy, amazon-google, walmart-amazon; dblp-scholar, wdc-products) on the same commit"
+}

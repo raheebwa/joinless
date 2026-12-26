@@ -162,3 +162,8 @@ The fix that shipped is a second blocking view over identity fields (name and co
 kinds), added only when other string fields exist. It is general, and costs nothing
 where the identity fields are all the strings (AG). Raising `top_k` remains the
 caller's lever for recall against candidate count.
+
+## Continued in `wdc.md`
+
+The WDC Products work after this point (an entity classifier over the training
+labels, a multilingual lexicon, early stopping off) is logged in [`wdc.md`](wdc.md).

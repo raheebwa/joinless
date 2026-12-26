@@ -10,11 +10,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _engine_catalogue import Catalogue, build_catalogue
+from _engine_catalogue import Catalogue, Listings, build_catalogue, build_listings
 
 from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
 from joinless.engine.blocking import blocking_recall
-from joinless.engine.matcher import win_share
+from joinless.engine.matcher import _choose, _Fit, win_share
 
 
 @pytest.fixture(scope="module")
@@ -327,11 +327,57 @@ def test_by_default_memory_is_kept_only_when_it_ranks_validation_pairs_better(
     catalogue: Catalogue, fitted: Matcher
 ) -> None:
     assert fitted.selection is not None
-    assert fitted.memory_win_share is not None
-    with_memory, without = fitted.selection
+    assert set(fitted.selection) == {"none", "memory"}
     assert fitted.uses_known_entities == (
-        with_memory > without and fitted.memory_win_share >= 0.95
+        fitted.win_shares.get("memory>none", 0.0) >= 0.95
     )
+
+
+def _fit(blocks: str, ap: float, raw: np.ndarray) -> _Fit:
+    chosen = frozenset() if blocks == "none" else frozenset(blocks.split("+"))
+    return _Fit(chosen, ap, None, raw)  # type: ignore[arg-type]
+
+
+def _scores(labels: np.ndarray, noise: float, seed: int) -> np.ndarray:
+    return labels + noise * np.random.default_rng(seed).normal(size=len(labels))
+
+
+LABELS = np.r_[np.ones(50), np.zeros(150)].astype(int)
+
+
+def test_a_mix_that_ranks_best_but_not_reliably_gives_way_to_the_simpler_one() -> None:
+    plain = _scores(LABELS, 1.0, 0)
+    hair = plain.copy()
+    hair[np.argmax(np.where(LABELS == 1, plain, -np.inf))] += 1e-6
+    fits = [_fit("none", 0.80, plain), _fit("memory", 0.81, hair)]
+    chosen, shares = _choose(fits, LABELS, seed=0)
+    assert chosen.label == "none"
+    assert shares["memory>none"] < 0.95
+
+
+def test_a_mix_is_kept_only_if_it_beats_every_simpler_mix_it_contains() -> None:
+    weak, strong = _scores(LABELS, 2.0, 0), _scores(LABELS, 0.3, 1)
+    both = strong.copy()
+    fits = [
+        _fit("none", 0.5, weak),
+        _fit("memory", 0.6, weak + 1e-9),
+        _fit("classifier", 0.9, strong),
+        _fit("memory+classifier", 0.91, both),
+    ]
+    chosen, shares = _choose(fits, LABELS, seed=0)
+    # Both blocks beat none and memory alone reliably, but not the classifier alone.
+    assert shares["memory+classifier>none"] == 1.0
+    assert shares["memory+classifier>classifier"] == 0.0
+    assert chosen.label == "classifier"
+    assert shares["classifier>none"] == 1.0
+
+
+def test_the_simplest_allowed_mix_is_kept_when_nothing_beats_it() -> None:
+    plain = _scores(LABELS, 1.0, 0)
+    fits = [_fit("memory", 0.7, plain), _fit("memory+classifier", 0.7, plain)]
+    chosen, shares = _choose(fits, LABELS, seed=0)
+    assert chosen.label == "memory"
+    assert shares == {}
 
 
 def test_scores_that_rank_better_win_on_every_resample_and_equal_ones_on_none() -> None:
@@ -361,3 +407,109 @@ def test_on_two_pairs_even_a_perfect_ranking_cannot_win_reliably() -> None:
     labels = np.array([1, 0])
     perfect, inverted = np.array([0.9, 0.1]), np.array([0.1, 0.9])
     assert win_share(labels, perfect, inverted, seed=0) < 0.95
+
+
+def test_lists_labelled_one_pair_per_entity_have_no_entities_to_classify(
+    fitted: Matcher,
+) -> None:
+    # Every product of the catalogue is listed once a side: no entity has the
+    # several labelled records a classifier needs.
+    assert not fitted.uses_entity_classifier
+
+
+@pytest.fixture(scope="module")
+def listings() -> Listings:
+    return build_listings()
+
+
+def test_new_listings_of_known_products_are_matched_by_which_product_they_are(
+    listings: Listings,
+) -> None:
+    table = listings.records
+    schema = Schema.infer(table, table)
+    matcher = Matcher(schema, target_precision=0.95).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert matcher.selection is not None
+    assert set(matcher.selection) == {
+        "none",
+        "memory",
+        "classifier",
+        "memory+classifier",
+    }
+    chosen = (
+        "+".join(
+            name
+            for name, used in (
+                ("memory", matcher.uses_known_entities),
+                ("classifier", matcher.uses_entity_classifier),
+            )
+            if used
+        )
+        or "none"
+    )
+    # The mix kept beat every simpler mix it contains reliably, and every mix that
+    # ranked the validation pairs better failed against one of its own.
+    assert all(
+        share >= 0.95
+        for key, share in matcher.win_shares.items()
+        if key.split(">")[0] == chosen
+    )
+    for label, ap in matcher.selection.items():
+        if ap > matcher.selection[chosen]:
+            assert any(
+                share < 0.95
+                for key, share in matcher.win_shares.items()
+                if key.split(">")[0] == label
+            )
+    told = Matcher(schema, known_entities=False, entity_classifier=True).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert told.uses_entity_classifier and not told.uses_known_entities
+    assert told.selection is None
+    scored = told.score_pairs(table, table, listings.test)
+    assert _f1(scored, listings.test) >= 0.9
+    links = told.link(table, table, one_to_one=False)
+    assert links and all(0.0 <= s.probability <= 1.0 for s in links)
+
+
+def test_a_matcher_told_not_to_classify_entities_does_not(
+    listings: Listings,
+) -> None:
+    table = listings.records
+    matcher = Matcher(Schema.infer(table, table), entity_classifier=False).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert not matcher.uses_entity_classifier
+    assert matcher.selection is not None
+    assert set(matcher.selection) == {"none", "memory"}
+
+
+def test_without_label_memory_the_fit_does_not_depend_on_the_seed() -> None:
+    # Over 10,000 training pairs, a classifier that set aside a random share of them
+    # to decide when to stop would answer differently for every seed.
+    cat = build_catalogue(n_families=120)
+    lefts = sorted({p[0] for p in cat.train})
+    rights = sorted({p[1] for p in cat.train})
+    # Every seventh label flipped, so that scores spread out instead of saturating.
+    train = [
+        (a, b, int((a[1:] == b[1:]) != (k % 7 == 0)))
+        for k, (a, b) in enumerate((a, b) for a in lefts for b in rights)
+    ]
+    assert len(train) > 10_000
+    schema = Schema.infer(cat.left, cat.right)
+    scores = [
+        [
+            s.probability
+            for s in Matcher(
+                schema,
+                known_entities=False,
+                entity_classifier=False,
+                random_state=seed,
+            )
+            .fit(cat.left, cat.right, train, cat.valid)
+            .score_pairs(cat.left, cat.right, cat.test)
+        ]
+        for seed in (0, 1)
+    ]
+    assert scores[0] == scores[1]
