@@ -235,6 +235,21 @@ class _StringSide:
     word: sp.csr_matrix | None
     char: sp.csr_matrix | None
 
+    def subset(self, rows: Array) -> _StringSide:
+        """The same records' side, keeping only ``rows``, in that order."""
+        return _StringSide(
+            full=[self.full[k] for k in rows.tolist()],
+            code_sets=[self.code_sets[k] for k in rows.tolist()],
+            text=self.text[rows],
+            missing=self.missing[rows],
+            keys=self.keys[rows],
+            tokens=self.tokens[rows],
+            codes=self.codes[rows],
+            numbers=self.numbers[rows],
+            word=None if self.word is None else self.word[rows],
+            char=None if self.char is None else self.char[rows],
+        )
+
 
 class _Strings:
     """The comparisons for one string-valued field (or for all of them joined)."""
@@ -366,6 +381,9 @@ class _NumberSide:
     values: Array
     years: Array
 
+    def subset(self, rows: Array) -> _NumberSide:
+        return _NumberSide(self.values[rows], self.years[rows])
+
 
 class _Scalars:
     """Numbers and dates: a value per record, compared by difference."""
@@ -444,6 +462,20 @@ class Prepared:
     ids: list[str]
     identity: list[str] | None = None
     contexts: list[tuple[Prepared, _Context]] = field(default_factory=list)
+
+    def subset(self, rows: Array) -> Prepared:
+        """A table of only the records at ``rows``, as if they had been prepared alone.
+
+        Its context is its own: a record's alternatives are only the records kept.
+        """
+        rows = np.asarray(rows, dtype=np.int64)
+        keep = rows.tolist()
+        return Prepared(
+            [side.subset(rows) for side in self.sides],
+            self.combined.subset(rows),
+            [self.ids[k] for k in keep],
+            None if self.identity is None else [self.identity[k] for k in keep],
+        )
 
 
 def _value(record: Record, key: str) -> object:

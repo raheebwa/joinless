@@ -283,3 +283,49 @@ def test_the_neighbourhood_also_looks_at_names_alone() -> None:
         space.prepare(left, "left"), space.prepare(right, "right"), top_k=1
     )
     assert {(0, 0), (1, 1)} <= set(zip(li.tolist(), ri.tolist(), strict=True))
+
+
+CATALOGUE = Schema([FieldSpec("title", kind="name"), FieldSpec("price", kind="number")])
+LEFT = [
+    {"id": f"l{k}", "title": f"Varokin {noun} AB-{k}00 {colour}", "price": 10 + k}
+    for k, (noun, colour) in enumerate(
+        [
+            ("camera", "silver"),
+            ("camera", "black"),
+            ("router", "white"),
+            ("drive", "silver"),
+            ("monitor", "black"),
+            ("camera", "blue"),
+        ]
+    )
+]
+RIGHT = [
+    {"id": f"r{k}", "title": t, "price": p}
+    for k, (t, p) in enumerate(
+        [
+            ("VAROKIN camera AB 100 silver", 10),
+            ("Varokin camera AB-100", 11),
+            ("Varokin router AB200 white", None),
+            ("Varokin drive AB-300", 13),
+            ("Quilmet monitor", 14),
+        ]
+    )
+]
+
+
+def test_a_sub_list_cut_from_prepared_tables_compares_as_if_prepared_alone() -> None:
+    space = FeatureSpace(CATALOGUE).fit(LEFT, RIGHT)
+    a, b = space.prepare(LEFT, "left"), space.prepare(RIGHT, "right")
+    keep_left, keep_right = np.array([5, 0, 3]), np.array([3, 1])
+    cut_a, cut_b = a.subset(keep_left), b.subset(keep_right)
+    alone_a = space.prepare([LEFT[k] for k in keep_left], "left")
+    alone_b = space.prepare([RIGHT[k] for k in keep_right], "right")
+    li = np.repeat(np.arange(3), 2)
+    ri = np.tile(np.arange(2), 3)
+    cut = space.compute(cut_a, cut_b, li, ri)
+    alone = space.compute(alone_a, alone_b, li, ri)
+    assert cut.shape == alone.shape
+    assert np.allclose(cut, alone, equal_nan=True)
+    # The whole tables are untouched by the cut: their context is their own.
+    whole = space.compute(a, b, keep_left[li], keep_right[ri])
+    assert not np.allclose(whole, cut, equal_nan=True)
