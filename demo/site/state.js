@@ -30,7 +30,8 @@ window.JL_STATE = {
   steps: [
     "Frozen local encoders as extra features (no training of any language model): running now.",
     "Model-number, version and variant conflict features for Amazon-Google and WDC Products: running now.",
-    "Command line, self-hosted HTTP server with Docker, and the sanctions-name edition: running now.",
+    "Done: command line (joinless engine fit, link, score, screen) and a self-hosted HTTP server with a Dockerfile.",
+    "Done, first cut: sanctions-name screening on the public-domain US OFAC list and the UK list (Open Government Licence). It finds 82–88% of spelling-variant aliases at its review threshold, well short of a screening bar; raising recall is running now.",
     "Score version 2 once on the held-out tests, update this page, and repeat until every benchmark reaches the best local system.",
     "Freeze the engine, then collect and double-label fresh pairs for the deciding test."
   ]
