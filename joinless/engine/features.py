@@ -43,6 +43,14 @@ Across fields, the same text comparisons run once more over all string fields jo
 (``all_*``), which is where a model number written in the title on one side and in the
 description on the other is caught.
 
+**Found in the other record.** ``found_in_other_min`` / ``_max`` (name, code,
+categorical): whether each side's value, spaces and dots removed, occurs inside the
+other record's string fields joined the same way, the smaller and the larger of the two
+directions. A model number or brand kept in its own field on one side is often only
+written in the title on the other ("AB-123" against "Varokin AB 123 camera kit").
+Unknown for a side whose value is missing or shorter than two characters; long text
+fields are not looked for.
+
 **Context.** ``all__context_{char,word}_{left,right,min,max}``: the pair's TF-IDF
 cosine over the joined text minus the best cosine either record reaches with any
 *other* record of the opposite table, among the candidates blocking proposes for it. A
@@ -91,6 +99,8 @@ _DIGIT = re.compile(r"\d")
 _NEAR_MISS_MIN_LENGTH = 3
 _CONTEXT_TOP_K = 10
 _IDENTITY_KINDS = frozenset({"name", "code"})
+_FOUND_KINDS = frozenset({"name", "code", "categorical"})
+_FOUND_MIN_LENGTH = 2
 
 
 def _key(text: str) -> int:
@@ -361,6 +371,41 @@ class _Strings:
         ]
 
 
+def _squashed(side: _StringSide, rows: Array) -> dict[int, str]:
+    return {
+        i: side.full[i].replace(" ", "").replace(".", "") for i in set(rows.tolist())
+    }
+
+
+def _found(
+    values: dict[int, str], texts: dict[int, str], vi: Array, ti: Array
+) -> Array:
+    out = np.full(len(vi), np.nan)
+    for k, (i, j) in enumerate(zip(vi.tolist(), ti.tolist(), strict=True)):
+        value = values[i]
+        if len(value) >= _FOUND_MIN_LENGTH:
+            out[k] = float(value in texts[j])
+    return out
+
+
+def _found_in_other(
+    label: str,
+    a: _StringSide,
+    b: _StringSide,
+    joined_a: _StringSide,
+    joined_b: _StringSide,
+    li: Array,
+    ri: Array,
+) -> Column:
+    """Whether each side's value of one field is written in the other record's text."""
+    left = _found(_squashed(a, li), _squashed(joined_b, ri), li, ri)
+    right = _found(_squashed(b, ri), _squashed(joined_a, li), ri, li)
+    return [
+        (f"{label}__found_in_other_min", np.fmin(left, right)),
+        (f"{label}__found_in_other_max", np.fmax(left, right)),
+    ]
+
+
 @dataclass
 class _NumberSide:
     values: Array
@@ -598,6 +643,10 @@ class FeatureSpace:
         out: Column = []
         for comparator, sa, sb in zip(self.comparators, a.sides, b.sides, strict=True):
             out += comparator.compute(sa, sb, li, ri)
+            if comparator.kind in _FOUND_KINDS:
+                out += _found_in_other(
+                    comparator.label, sa, sb, a.combined, b.combined, li, ri
+                )
         out += self.combined.compute(a.combined, b.combined, li, ri)
         out += self._context_columns(a, b, li, ri)
         return out
