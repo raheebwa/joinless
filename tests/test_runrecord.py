@@ -1093,7 +1093,7 @@ def test_the_record_id_normalises_a_non_utc_timestamp_to_utc() -> None:
 
 def test_a_naive_timestamp_is_rejected() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
-        build_record_id(datetime(2026, 8, 12, 18, 17, 52))  # noqa: DTZ001
+        build_record_id(datetime(2026, 8, 12, 18, 17, 52))
 
 
 # --- write_record(): never overwrites an existing record (issue #57) ---------------

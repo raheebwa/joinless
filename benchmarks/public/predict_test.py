@@ -36,8 +36,7 @@ def main() -> None:
 
     def pairs(name: str) -> list[tuple[str, str, int]]:
         return [
-            (r["left_id"], r["right_id"], int(r["label"]))
-            for r in _read(root / name)
+            (r["left_id"], r["right_id"], int(r["label"])) for r in _read(root / name)
         ]
 
     matcher = Matcher(Schema.infer(left, right))

@@ -46,7 +46,11 @@ def main(data: Path, out: Path, sources: tuple[str, ...] = SOURCES) -> None:
         for name, pairs in (("train", train), ("valid", valid)):
             for p in _read(root / f"{name}.jsonl"):
                 pairs.append(
-                    (f"{bench}:{p['left_id']}", f"{bench}:{p['right_id']}", int(p["label"]))
+                    (
+                        f"{bench}:{p['left_id']}",
+                        f"{bench}:{p['right_id']}",
+                        int(p["label"]),
+                    )
                 )
     matcher = Matcher(Schema([FieldSpec("record", kind="text")]))
     matcher.fit(left, right, train, valid)
