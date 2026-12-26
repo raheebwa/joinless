@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from joinless.engine import FieldSpec, Schema
-from joinless.engine.features import FeatureSpace
+from joinless.engine.features import FeatureSpace, monotone_direction
 
 
 def _features(
@@ -428,3 +428,24 @@ def test_the_context_says_how_many_records_each_list_held() -> None:
     rows = _features(CATALOGUE, LEFT, RIGHT[:2])
     assert {r["all__context_records_min"] for r in rows} == {2}
     assert {r["all__context_records_max"] for r in rows} == {6}
+
+
+def test_similarities_rise_with_a_match_and_conflicts_fall_and_the_rest_is_free() -> (
+    None
+):
+    schema = Schema([FieldSpec("title", kind="name"), FieldSpec("price", "number")])
+    rows = [{"id": 1, "title": "Varokin AB-123 8GB", "price": 1}]
+    names = FeatureSpace(schema).fit(rows, rows).names
+    directions = {name: monotone_direction(name) for name in names}
+    assert set(directions.values()) == {-1, 0, 1}
+    for rising in ("title__tfidf_char", "all__code_shared", "all__context_char_min"):
+        assert directions[rising] == 1
+    for falling in ("all__qty_conflict", "title__code_conflict", "price__rel_diff"):
+        assert directions[falling] == -1
+    for free in (
+        "title__missing_left",
+        "title__code_near_miss",
+        "all__qty_units_shared",
+    ):
+        assert directions[free] == 0
+    assert directions["all__context_alternatives_min"] == 0

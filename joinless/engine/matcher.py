@@ -68,7 +68,7 @@ from sklearn.model_selection import StratifiedKFold
 from joinless.engine import assign
 from joinless.engine.calibration import Calibrator
 from joinless.engine.entities import EntityClassifier, EntitySide
-from joinless.engine.features import FeatureSpace, Prepared
+from joinless.engine.features import FeatureSpace, Prepared, monotone_direction
 from joinless.engine.memory import KnownEntities, Memory, Side
 from joinless.engine.schema import Schema
 from joinless.engine.thresholds import Decision, Thresholds
@@ -215,6 +215,7 @@ class Matcher:
         max_assignment_size: int = 1_000_000,
         known_entities: bool | None = None,
         entity_classifier: bool | None = None,
+        monotone: bool = False,
         short_lists: float = 1.0,
         short_list_sizes: tuple[int, int] = (2, 2000),
         min_calibration_points: int = 10,
@@ -235,6 +236,7 @@ class Matcher:
             "early_stopping": False,
             "random_state": random_state,
         }
+        self.monotone = monotone
         self.top_k = top_k
         self.max_assignment_size = max_assignment_size
         self.known_entities = known_entities
@@ -328,7 +330,10 @@ class Matcher:
         fits: list[_Fit] = []
         for chosen in options:
             kept = [b for b, on in zip(blocks, chosen, strict=True) if on]
-            model = HistGradientBoostingClassifier(**self.classifier_params)
+            model = self._classifier(
+                [features.names[k] for k in self.columns],
+                sum(b[1].shape[1] for b in kept),
+            )
             model.fit(np.column_stack([x_whole, *(b[1] for b in kept)]), y_train)
             raw = model.predict_proba(
                 np.column_stack([x_whole_valid, *(b[2] for b in kept)])
@@ -404,11 +409,25 @@ class Matcher:
         x_check = np.column_stack(
             [x_check, *(block[of_check] for block in known_valid)]
         )
-        classifier = HistGradientBoostingClassifier(**self.classifier_params)
+        classifier = self._classifier(
+            features.names, sum(block.shape[1] for block in known_train)
+        )
         classifier.fit(x_fit, y_train[rows])
         raw = classifier.predict_proba(x_check)[:, 1]
         calibrator, thresholds = self._calibrate(raw, y_valid[of_check])
         return _Regime(classifier, calibrator, thresholds, None)
+
+    def _classifier(
+        self, names: Sequence[str], extra: int
+    ) -> HistGradientBoostingClassifier:
+        """A classifier over the features ``names`` and ``extra`` label-memory
+        columns, held to :func:`monotone_direction` when ``monotone`` is set (the
+        label-memory columns are left free)."""
+        params: dict[str, Any] = dict(self.classifier_params)
+        if self.monotone:
+            directions = [monotone_direction(n) for n in names]
+            params["monotonic_cst"] = directions + [0] * extra
+        return HistGradientBoostingClassifier(**params)
 
     def _calibrate(self, raw: Array, labels: Array) -> tuple[Calibrator, Thresholds]:
         """A calibration of ``raw`` on ``labels``, and thresholds fitted out of fold.

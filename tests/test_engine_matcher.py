@@ -22,6 +22,7 @@ from _engine_catalogue import (
 
 from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
 from joinless.engine.blocking import blocking_recall
+from joinless.engine.features import monotone_direction
 from joinless.engine.matcher import _choose, _Fit, win_share
 
 
@@ -613,3 +614,56 @@ def test_a_validation_set_with_a_single_match_still_fits(catalogue: Catalogue) -
     matcher = Matcher(Schema.infer(catalogue.left, catalogue.right), short_lists=0)
     matcher.fit(catalogue.left, catalogue.right, catalogue.train, valid)
     assert matcher.thresholds.forced <= 1
+
+
+def test_a_monotone_matcher_never_scores_a_pair_higher_for_more_conflict(
+    catalogue: Catalogue,
+) -> None:
+    schema = Schema.infer(catalogue.left, catalogue.right)
+    # Every fifth label flipped: noise a free classifier would bend to fit.
+    noisy = [
+        (a, b, int(bool(y) != (k % 5 == 0)))
+        for k, (a, b, y) in enumerate(catalogue.train)
+    ]
+    matcher = Matcher(schema, monotone=True, known_entities=True).fit(
+        catalogue.left, catalogue.right, noisy, catalogue.valid
+    )
+    space = matcher.features
+    assert space is not None and matcher.classifier is not None
+    assert matcher.short is not None and matcher.columns is not None
+    rows_left = {str(r["id"]): k for k, r in enumerate(catalogue.left)}
+    rows_right = {str(r["id"]): k for k, r in enumerate(catalogue.right)}
+    li = np.array([rows_left[str(p[0])] for p in catalogue.valid])
+    ri = np.array([rows_right[str(p[1])] for p in catalogue.valid])
+    a, b = (
+        space.prepare(catalogue.left, "left"),
+        space.prepare(catalogue.right, "right"),
+    )
+    x = np.nan_to_num(space.compute(a, b, li, ri))
+    for classifier, kept in (
+        (matcher.classifier, matcher.columns),
+        (matcher.short.classifier, np.arange(len(space.names))),
+    ):
+        names = [space.names[k] for k in kept]
+        # Label-memory columns, held fixed: only the probed column moves.
+        memory = np.zeros((len(x), classifier.n_features_in_ - len(names)))
+        base = np.column_stack([x[:, kept], memory])
+        grid = np.array([-1.0, 0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0, 2.0, 5.0])
+        for k, name in enumerate(names):
+            direction = monotone_direction(name)
+            if direction == 0:
+                continue
+            scores = []
+            for value in grid:
+                moved = base.copy()
+                moved[:, k] = value
+                scores.append(classifier.predict_proba(moved)[:, 1])
+            steps = direction * np.diff(np.array(scores), axis=0)
+            assert (steps >= -1e-12).all(), name
+
+
+def test_by_default_the_classifier_is_free_to_learn_any_direction(
+    fitted: Matcher,
+) -> None:
+    assert fitted.classifier is not None
+    assert fitted.classifier.monotonic_cst is None

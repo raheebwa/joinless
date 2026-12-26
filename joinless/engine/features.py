@@ -119,6 +119,37 @@ _FOUND_KINDS = frozenset({"name", "code", "categorical"})
 _FOUND_MIN_LENGTH = 2
 
 
+# Features along which more means more likely a match, and less likely: what
+# monotone_direction says about each.
+_RISING = frozenset(
+    {"exact", "jw", "token_set", "token_jaccard", "tfidf_word", "tfidf_char"}
+    | {"idf_jaccard", "idf_containment", "contains", "same_year", "qty_agree"}
+    | {"code_shared", "code_jaccard", "code_equal", "code_best"}
+    | {"num_shared", "num_jaccard", "num_equal"}
+    | {"found_in_other_min", "found_in_other_max"}
+)
+_FALLING = frozenset(
+    {"code_conflict", "num_conflict", "qty_conflict", "code_digit_conflict"}
+    | {f"{s}_unmatched_{m}" for s in ("token", "code", "num") for m in ("min", "max")}
+    | {f"idf_unmatched_{m}" for m in ("min", "max", "top_min", "top_max")}
+    | {"rel_diff", "days"}
+)
+
+
+def monotone_direction(name: str) -> int:
+    """``1`` if a match grows more likely as feature ``name`` grows, ``-1`` if less,
+    ``0`` if either can hold (indicators, counts of context, near misses).
+
+    Similarities and context margins rise; conflicts, unmatched shares and differences
+    fall. A classifier held to these cannot learn a quirk of one source, such as a
+    conflict that happened to go with matches there.
+    """
+    feature = name.split("__", 1)[1]
+    if feature in _RISING or feature.startswith(("context_char", "context_word")):
+        return 1
+    return -1 if feature in _FALLING else 0
+
+
 def _key(text: str) -> int:
     return zlib.crc32(text.encode()) & ((1 << _HASH_BITS) - 1)
 
