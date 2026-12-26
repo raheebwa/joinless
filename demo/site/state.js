@@ -2,7 +2,7 @@
 window.JL_STATE = {
   version: 3,
   updated: "26 December 2026",
-  commit: "a22bd68",
+  commit: "ad9f09f",
   looks: 26,
   wheels: ["rapidfuzz-4.0.1-py3-none-any.whl", "joinless-0.1.0-py3-none-any.whl"],
   results: [
@@ -33,6 +33,7 @@ window.JL_STATE = {
     "Tried and left out: frozen local text encoders and a frozen cross-encoder; they added nothing beyond noise.",
     "Done: the demo on this page now runs the current engine. Model numbers written apart (SD1100 IS) now equal joined ones, and capacities and sizes in the same unit conflict (8GB against 16GB). Measured by leaving one benchmark out, the general model transfers between catalogue-style benchmarks but scores only 4\u201340 on WDC Products, the dense-variants benchmark, depending on settings; the published fine-tuned matcher got 29\u201349 there.",
     "This round: the per-product classifier now reads words that carry numbers (64GB against 128GB) as whole tokens, and is seeded. WDC Products rose from 77.4 to 81.4 on test, 0.8 under the best local system. Walmart-Amazon did not move on validation and was not rescored.",
+    "Fixed: the size-conflict rule had made \u201810.1 megapixels\u2019 and \u201810 megapixel\u2019 disagree, costing Abt-Buy about half a point on validation; rounded quantities within 5% now agree. Validation is back level, so no new test look was taken.",
     "Running now: a small open language model, run frozen on this machine\u2019s CPU, as a tiebreaker for the pairs the engine marks unsure. Then: Walmart-Amazon (89.0 against 91.6), DBLP-Scholar (95.4 against 95.6), WDC (81.4 against 82.2). Test looks are rationed: 26 so far.",
     "Done: command line, self-hosted HTTP server with a Dockerfile.",
     "Sanctions-name screening on the public-domain US OFAC list and the UK list (Open Government Licence), second cut: with 10% of names sent to review it finds 94% (OFAC) and 92% (UK) of person spelling variants, and 74\u201377% of organisation aliases. Short of the 99% a screening team needs; measured on our own alias test built from the lists, not on OpenSanctions.",
