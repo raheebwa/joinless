@@ -121,3 +121,69 @@ def build_catalogue(
         test=buckets["test"],
         matches=[(f"L{i}", f"R{i}") for i in range(len(left))],
     )
+
+
+EDITIONS = ("lite", "plus", "max", "mini", "pro", "air", "ultra", "neo")
+FILLERS = tuple(f"{a}{b}" for a in ("zor", "vel", "pim", "dak") for b in "aeiouxyqrs")
+
+
+@dataclass(frozen=True)
+class Variants:
+    left: list[dict[str, object]]
+    right: list[dict[str, object]]
+    train: list[tuple[str, str, int]]
+    valid: list[tuple[str, str, int]]
+    test: list[tuple[str, str, int]]
+
+
+def build_variants(
+    n_families: int = 60, family_size: int = 3, seed: int = 7
+) -> Variants:
+    """Products told apart by one edition word, in one free-text field.
+
+    No model numbers: siblings read the same but for "lite" against "plus", and every
+    listing carries three filler words of its own, so a match also has words the other
+    side lacks. In whole tables a listing's sibling sits next to it and the closest
+    listing is the match; in a short list the sibling may be the only listing there.
+    """
+    rng = random.Random(seed)
+    left: list[dict[str, object]] = []
+    right: list[dict[str, object]] = []
+    families: list[list[int]] = []
+    for _ in range(n_families):
+        brand, noun = rng.choice(BRANDS), rng.choice(NOUNS)
+        adjective = rng.choice(ADJECTIVES)
+        members = []
+        for edition in rng.sample(EDITIONS, family_size):
+            i = len(left)
+            members.append(i)
+            mine, theirs = rng.sample(FILLERS, 3), rng.sample(FILLERS, 3)
+            left.append(
+                {
+                    "id": f"L{i}",
+                    "record": f"{brand} {adjective} {noun} {edition} {' '.join(mine)}",
+                }
+            )
+            right.append(
+                {
+                    "id": f"R{i}",
+                    "record": (
+                        f"{noun} {edition} {brand.upper()} {adjective} "
+                        f"{' '.join(theirs)}"
+                    ),
+                }
+            )
+        families.append(members)
+    buckets: dict[str, list[tuple[str, str, int]]] = {
+        "train": [],
+        "valid": [],
+        "test": [],
+    }
+    order = list(range(n_families))
+    rng.shuffle(order)
+    for rank, family in enumerate(order):
+        bucket = ("train", "valid", "test")[min(2, 3 * rank // n_families)]
+        for i in families[family]:
+            for j in families[family]:
+                buckets[bucket].append((f"L{i}", f"R{j}", int(i == j)))
+    return Variants(left, right, buckets["train"], buckets["valid"], buckets["test"])
