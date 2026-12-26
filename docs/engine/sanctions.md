@@ -37,8 +37,12 @@ Your own list can be screened too: JSON Lines with `{"id", "name", "aliases"?, "
 ```python
 from joinless.engine.sanctions import Screener, load_watchlist
 
-screener = Screener(load_watchlist("~/.cache/joinless/sanctions"))  # a directory or a file
-hits = screener.screen("Name To Check", birth_date="1970-01-01", country="Freedonia", kind="person")
+screener = Screener(
+    load_watchlist("~/.cache/joinless/sanctions")
+)  # a directory or a file
+hits = screener.screen(
+    "Name To Check", birth_date="1970-01-01", country="Freedonia", kind="person"
+)
 for hit in hits:
     print(hit.entry_id, hit.matched_name, hit.score, hit.decision, hit.reasons)
 ```
