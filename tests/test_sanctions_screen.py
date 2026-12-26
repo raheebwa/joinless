@@ -130,8 +130,13 @@ def test_hits_are_ordered_best_first_and_limited(screener: Screener) -> None:
 def test_an_agreeing_birth_date_raises_the_score_and_says_so(
     screener: Screener,
 ) -> None:
-    plain = _top(screener.screen("Tarek Velloni"))
-    dated = _top(screener.screen("Tarek Velloni", birth_date="1971-03-14"))
+    # A name that scores below 1, so the evidence has room to move it.
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
+    dated = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1971-03-14"
+        )
+    )
     assert dated.score > plain.score
     assert any("date of birth agrees" in r for r in dated.reasons)
 
@@ -139,16 +144,26 @@ def test_an_agreeing_birth_date_raises_the_score_and_says_so(
 def test_an_agreeing_birth_year_raises_the_score_less_than_the_day(
     screener: Screener,
 ) -> None:
-    day = _top(screener.screen("Tarek Velloni", birth_date="1971-03-14"))
-    year = _top(screener.screen("Tarek Velloni", birth_date="1971"))
-    plain = _top(screener.screen("Tarek Velloni"))
+    day = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1971-03-14"
+        )
+    )
+    year = _top(
+        screener.screen("Omar Velloni", include_non_matches=True, birth_date="1971")
+    )
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
     assert plain.score < year.score < day.score
     assert any("year of birth agrees" in r for r in year.reasons)
 
 
 def test_a_birth_year_one_off_neither_helps_nor_hurts(screener: Screener) -> None:
-    plain = _top(screener.screen("Tarek Velloni"))
-    near = _top(screener.screen("Tarek Velloni", birth_date="1972-01-01"))
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
+    near = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1972-01-01"
+        )
+    )
     assert near.score == pytest.approx(plain.score)
 
 
@@ -251,3 +266,45 @@ def test_the_overall_answer_is_the_strongest_hit(screener: Screener) -> None:
     assert overall_decision(unsure) is Decision.UNSURE
     assert overall_decision(screener.screen("Tarek Omar Velloni")) is Decision.MATCH
     assert overall_decision([]) is Decision.NON_MATCH
+
+
+def test_an_acronym_finds_the_organisation_it_abbreviates() -> None:
+    entries = [
+        Entry("a:1", "a", "Velloni Trading Cooperative", kind="organization"),
+        Entry("a:2", "a", "Osterhagen Marine", kind="organization"),
+    ]
+    hits = Screener(entries).screen(
+        "VTC", kind="organization", include_non_matches=True
+    )
+    assert _top(hits).entry_id == "a:1"
+    assert _top(Screener(entries).screen("Velloni Trading Cooperative")).score == 1.0
+
+
+def test_a_listed_acronym_is_found_from_the_name_it_stands_for() -> None:
+    entries = [Entry("a:1", "a", "VTC", kind="organization")]
+    hits = Screener(entries).screen(
+        "Velloni Trading Cooperative", include_non_matches=True
+    )
+    assert _top(hits).entry_id == "a:1"
+
+
+def test_a_spelling_that_differs_only_in_voicing_is_found() -> None:
+    entries = [
+        Entry("g:1", "g", "Tarek Gaidukevich", kind="person"),
+        Entry("g:2", "g", "Tarek Osterhagen", kind="person"),
+    ]
+    hit = _top(Screener(entries).screen("Tarek Haidukevich", kind="person"))
+    assert hit.entry_id == "g:1"
+
+
+def test_without_a_model_the_alignment_score_is_the_name_score() -> None:
+    plain = Screener(ENTRIES, model=None)
+    hit = _top(plain.screen("Taryk Omar Weloni", include_non_matches=True))
+    assert hit.entry_id == "t:1"
+    assert any("alignment" in r for r in hit.reasons)
+
+
+def test_the_shortlist_bounds_how_many_names_are_compared_in_full() -> None:
+    narrow = Screener(ENTRIES, rerank=1)
+    hits = narrow.screen("Omar Velloni", include_non_matches=True)
+    assert len(hits) == 1
