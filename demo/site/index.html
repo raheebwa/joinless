@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>joinless matching engine</title>
+<meta name="claude:search" content="A try-it page for the joinless record-matching engine. Paste two lists of customers, suppliers or products and the engine links matching rows in your browser, answering match, unsure or no match, next to a scoreboard of its accuracy on public matching benchmarks against the best published systems. Also called entity resolution or deduplication demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--ink:light-dark(#0b1f4b,#eef2fb);--soft:light-dark(#4a5878,#a9b5d1);--rule:light-dark(#dde3ef,#1d2a4d);--band:#0b1f4b;--mag:#e0115f;--panel:light-dark(#f4f6fb,#0d1a3c);--ok:light-dark(#0a7a45,#4fd394);--warn:light-dark(#9a5b00,#ffbf5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",Inter,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",Arial,sans-serif;margin:0;line-height:1.08}
+p{margin:0}a{color:inherit}
+.wrap{max-width:1240px;margin:auto;padding:0 20px}
+.band{background:var(--band);color:#fff}
+.band .wrap{padding-top:40px;padding-bottom:36px;display:grid;gap:18px}
+h1{font-size:clamp(30px,4.2vw,50px);font-weight:800;max-width:22ch;text-wrap:balance}
+.lede{max-width:68ch;color:#c9d3ec;font-size:17px}
+.figs{display:flex;flex-wrap:wrap;gap:10px 36px;margin-top:6px}
+.figs div{display:grid}.figs b{font:800 clamp(28px,3vw,40px)/1 "Red Hat Display",sans-serif;color:#fff}.figs b.m{color:#ff5c97}.figs span{color:#c9d3ec;font-size:14px}
+section{padding:40px 0;border-top:1px solid var(--rule)}
+section:first-of-type{border-top:0}
+h2{font-size:clamp(24px,2.6vw,32px);font-weight:800;margin-bottom:8px}
+.sub{color:var(--soft);max-width:70ch;margin-bottom:20px}
+.try{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+label{display:block;font-weight:700;margin-bottom:6px}
+textarea{width:100%;min-height:190px;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:16px 0}
+button{font:700 16px/1 "Red Hat Display",sans-serif;min-height:46px;padding:0 26px;border:0;border-radius:6px;background:var(--mag);color:#fff;cursor:pointer}
+button[disabled]{opacity:.55;cursor:wait}
+button.ghost{background:none;color:var(--ink);border:1px solid var(--rule)}
+:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500;margin:0}.chk input{width:20px;height:20px}
+#status{color:var(--soft);font-size:15px}
+.note{font-size:13px;color:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:700;font-size:14px;color:var(--soft)}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.d{font-weight:700;white-space:nowrap}.d.match{color:var(--ok)}.d.unsure{color:var(--warn)}.d.non-match{color:var(--soft)}
+.bars{display:grid;gap:22px}
+.bench h3{font-size:19px;font-weight:700;margin-bottom:8px}
+.bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px;margin:4px 0}
+.bar i{display:block;height:14px;border-radius:3px;background:var(--rule)}
+.bar.us i{background:var(--mag)}.bar.loc i{background:#4b6cb7}
+.bar b{font-variant-numeric:tabular-nums;text-align:right}
+.bench p{font-size:13px;color:var(--soft);margin-top:4px}
+.need{display:grid;gap:14px;padding:0;margin:0;list-style:none}
+.need li{background:var(--panel);border-radius:8px;padding:14px 16px}
+.need b{display:block;font-family:"Red Hat Display",sans-serif;font-size:17px;margin-bottom:2px}
+.steps{display:grid;gap:8px;padding-left:20px;margin:0}
+footer{padding:28px 0 48px;color:var(--soft);font-size:14px;border-top:1px solid var(--rule)}
+@media(max-width:760px){.try{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr) 3.6em}.bar span{grid-column:1/-1}}
+@media(max-width:600px){table{font-size:13px}}
+</style></head><body>
+<header class="band"><div class="wrap">
+<h1>One engine links messy lists on an ordinary computer, with no hosted AI</h1>
+<p class="lede">joinless compares records field by field, fits a small classical model on labelled pairs, and answers each pair match, no match or unsure. Version 1 is below: try it on your own lists, then see how it scores against the best published systems.</p>
+<div class="figs" id="figs"></div>
+</div></header>
+<main class="wrap">
+
+<section id="try">
+<h2>Try it on two lists</h2>
+<p class="sub">Paste two CSV lists with a header row. A column named <code>id</code> is used as the key; every other column is compared. Everything runs in this browser tab: your rows are not sent anywhere. The first run downloads about 40 MB (Python, scikit-learn and the model).</p>
+<div class="try">
+<div><label for="left">List A</label><textarea id="left" spellcheck="false"></textarea></div>
+<div><label for="right">List B</label><textarea id="right" spellcheck="false"></textarea></div>
+</div>
+<p class="note">Sample rows are invented.</p>
+<div class="row">
+<button id="go" type="button">Match the lists</button>
+<label class="chk" for="one"><input type="checkbox" id="one" checked> One link per record</label>
+<button id="reset" class="ghost" type="button">Restore sample</button>
+<span id="status" role="status"></span>
+</div>
+<div class="scroll"><table id="out" hidden><thead><tr><th>List A</th><th>List B</th><th>Answer</th><th>Probability</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+<p class="note" id="modelnote">The model on this page is general-purpose: it treats each row as one block of text and was fitted on the training pairs of one public product benchmark (Abt-Buy), so it suits product lists best. A model fitted on your own labelled pairs, with your columns, is more accurate.</p>
+</section>
+
+<section id="scores">
+<h2 id="scorehead">How version 1 scores</h2>
+<p class="sub" id="scoresub">F1 on each benchmark's full standard test set, higher is better. Test answers are held by a separate scorer that logs every look; joinless never saw them while being built. Rivals marked "local" run open models on their own hardware; "overall" includes hosted AI models.</p>
+<div class="bars" id="bars"></div>
+</section>
+
+<section id="need">
+<h2>What I need from you</h2>
+<ul class="need" id="needs"></ul>
+</section>
+
+<section id="next">
+<h2>What happens next</h2>
+<ol class="steps" id="steps"></ol>
+</section>
+</main>
+<footer><div class="wrap" id="foot"></div></footer>
+
+<script src="state.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<script>
+{
+const DATA = window.JL_STATE;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const SAMPLE_A = `id,name,price
+a1,Canon PowerShot SD1100 IS 8MP Digital Camera Blue,199.99
+a2,Sony Cyber-shot DSC-W120 7.2MP Camera Black,179.00
+a3,Samsung 46in LN46A650 1080p LCD HDTV,1499.00
+a4,Logitech MX Revolution Cordless Laser Mouse,99.99
+a5,Apple iPod nano 8GB Silver 4th Generation,149.00`;
+const SAMPLE_B = `id,title,cost
+b1,Sony DSC-W120 Cyber-shot 7.2 Megapixel Digital Camera (Black),169.95
+b2,Canon PowerShot SD1100IS Blue 8.0 MP,189.00
+b3,Apple iPod nano 16GB Silver (4th gen),199.00
+b4,Logitech MX Revolution mouse,89.50
+b5,Samsung LN52A650 52 inch LCD TV 1080p,2199.00
+b6,Sony DSC-W130 Cyber-shot 8.1MP Camera Black,199.95`;
+
+function figs(){
+  const r = DATA.results.filter(x => x.us != null);
+  const best = DATA.results.length;
+  $('figs').innerHTML = [
+    [r.length ? Math.max(...r.map(x=>x.us)).toFixed(1) : '—', 'best test F1 so far, on '+(r.find(x=>x.us===Math.max(...r.map(y=>y.us)))?.name||''), 'm'],
+    [r.filter(x=>x.us>=x.local).length+' of '+best, 'benchmarks where version '+DATA.version+' matches or beats the best local system', ''],
+    [DATA.looks, 'looks at test answers so far, all logged', '']
+  ].map(([b,s,c]) => `<div><b class="${c}">${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+}
+function bars(){
+  const max = 100;
+  $('bars').innerHTML = DATA.results.map(x => `<div class="bench"><h3>${esc(x.name)}</h3>
+  ${[['joinless v'+DATA.version, x.us, 'us'], ['Best local: '+x.localBy, x.local, 'loc'], ['Best overall: '+x.overallBy, x.overall, '']].filter(r=>r[1]!=null).map(([l,v,c]) =>
+   `<div class="bar ${c}"><span>${esc(l)}</span><i style="width:${(v/max*100).toFixed(1)}%"></i><b>${v.toFixed(1)}</b></div>`).join('')}
+  <p>${esc(x.note||'')}</p></div>`).join('');
+  $('scoresub').insertAdjacentHTML('beforeend', '');
+}
+$('needs').innerHTML = DATA.needs.map(([t,d]) => `<li><b>${esc(t)}</b>${esc(d)}</li>`).join('');
+$('steps').innerHTML = DATA.steps.map(s => `<li>${esc(s)}</li>`).join('');
+$('foot').textContent = 'Updated '+DATA.updated+'. Engine commit '+DATA.commit+' on branch claude/elegant-archimedes-ffbw0g of raheebwa/joinless. Benchmark data keeps its owners\u2019 terms and is used for evaluation only.';
+figs(); bars();
+
+function parseCSV(text){
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (q){ if (c === '"'){ if (text[i+1] === '"'){ f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ','){ row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r'){ if (c === '\r' && text[i+1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f !== '' || row.length){ row.push(f); rows.push(row); }
+  const clean = rows.filter(r => r.some(v => v.trim() !== ''));
+  if (clean.length < 2) throw new Error('each list needs a header row and at least one record');
+  const head = clean[0].map(h => h.trim());
+  const idCol = head.findIndex(h => h.toLowerCase() === 'id');
+  return clean.slice(1).map((r, n) => {
+    const rec = {};
+    head.forEach((h, j) => { if (j !== idCol) rec[h || 'col'+j] = (r[j] ?? '').trim(); });
+    rec.id = idCol >= 0 ? (r[idCol] ?? '').trim() || 'row'+(n+1) : 'row'+(n+1);
+    return rec;
+  });
+}
+
+let py = null;
+async function boot(){
+  const st = $('status');
+  st.textContent = 'Loading Python…';
+  py = await loadPyodide();
+  st.textContent = 'Loading numpy, SciPy and scikit-learn…';
+  await py.loadPackage(['numpy','scipy','scikit-learn','micropip']);
+  st.textContent = 'Installing joinless…';
+  const mp = py.pyimport('micropip');
+  for (const w of DATA.wheels) await mp.install(new URL(w, location.href).href, {deps:false});
+  st.textContent = 'Fetching the model…';
+  const res = await fetch(new URL('model.jl', location.href));
+  if (!res.ok) throw new Error('model file missing ('+res.status+')');
+  py.FS.writeFile('/model.jl', new Uint8Array(await res.arrayBuffer()));
+  await py.runPythonAsync(`
+import json
+from joinless.engine import Matcher
+_m = Matcher.load('/model.jl')
+def _flat(r):
+    return {"id": r["id"], "record": " ".join(str(v) for k, v in r.items() if k != "id" and v not in (None, ""))}
+def run(a, b, one):
+    left = [_flat(r) for r in json.loads(a)]
+    right = [_flat(r) for r in json.loads(b)]
+    out = _m.link(left, right, one_to_one=bool(one))
+    return json.dumps([[s.left_id, s.right_id, s.probability, s.decision.value, s.reason] for s in out])
+`);
+}
+
+async function go(){
+  const btn = $('go'), st = $('status');
+  btn.disabled = true;
+  try{
+    const a = parseCSV($('left').value), b = parseCSV($('right').value);
+    if (!py) await boot();
+    st.textContent = 'Matching '+a.length+' × '+b.length+' records…';
+    await new Promise(r => setTimeout(r, 30));
+    const t0 = performance.now();
+    const rows = JSON.parse(py.globals.get('run')(JSON.stringify(a), JSON.stringify(b), $('one').checked));
+    const byA = Object.fromEntries(a.map(r => [r.id, r])), byB = Object.fromEntries(b.map(r => [r.id, r]));
+    const show = r => Object.entries(r).filter(([k]) => k !== 'id').map(([,v]) => v).join(' · ');
+    const tb = $('out').querySelector('tbody');
+    tb.innerHTML = rows.length ? rows.map(([l, r, p, d, why]) => `<tr><td>${esc(show(byA[l]||{id:l}))}</td><td>${esc(show(byB[r]||{id:r}))}</td><td class="d ${esc(d)}">${esc(d === 'non-match' ? 'no match' : d)}</td><td class="n">${(p*100).toFixed(1)}%</td><td class="note">${esc(why)}</td></tr>`).join('')
+      : '<tr><td colspan="5">No candidate pairs were close enough to report.</td></tr>';
+    $('out').hidden = false;
+    const n = k => rows.filter(r => r[3] === k).length;
+    st.textContent = `${n('match')} match, ${n('unsure')} unsure, ${n('non-match')} no match, in ${((performance.now()-t0)/1000).toFixed(1)} s.`;
+  } catch (e){ st.textContent = 'Could not match: ' + e.message; }
+  finally { btn.disabled = false; }
+}
+function sample(){ $('left').value = SAMPLE_A; $('right').value = SAMPLE_B; }
+sample();
+$('go').addEventListener('click', go);
+$('reset').addEventListener('click', sample);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>

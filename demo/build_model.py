@@ -3,7 +3,7 @@
 
 Every record is flattened to one text field (all values but the id, joined), so the
 model applies to any two lists whatever their columns. It is fitted on the training
-pairs of the four DeepMatcher benchmarks and calibrated on their validation pairs;
+pairs of the Abt-Buy product benchmark and calibrated on its validation pairs;
 test pairs are never read. The output is a pickle, so it must be built with the same
 scikit-learn version the page's Pyodide ships (see demo/README.md).
 
@@ -19,7 +19,7 @@ from typing import Any
 
 from joinless.engine import FieldSpec, Matcher, Schema
 
-SOURCES = ("abt-buy", "amazon-google", "walmart-amazon", "dblp-scholar")
+SOURCES = ("abt-buy",)
 
 
 def flatten(record: dict[str, Any]) -> str:
@@ -33,12 +33,12 @@ def _read(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def main(data: Path, out: Path) -> None:
+def main(data: Path, out: Path, sources: tuple[str, ...] = SOURCES) -> None:
     left: list[dict[str, Any]] = []
     right: list[dict[str, Any]] = []
     train: list[tuple[str, str, int]] = []
     valid: list[tuple[str, str, int]] = []
-    for bench in SOURCES:
+    for bench in sources:
         root = data / bench
         for side, rows in (("left", left), ("right", right)):
             for r in _read(root / f"{side}.jsonl"):
@@ -55,4 +55,4 @@ def main(data: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]), tuple(sys.argv[3:]) or SOURCES)

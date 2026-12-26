@@ -15,4 +15,4 @@ scikit-learn 1.8.0, NumPy 2.4 and SciPy 1.18 but no rapidfuzz. So:
 3. `uv build --wheel` gives the joinless wheel.
 
 The demo model flattens every record to one text field, so it works on any two lists,
-and is fitted on the four DeepMatcher benchmarks' training pairs only.
+X
