@@ -1,0 +1,813 @@
+{
+  "created_at": "2026-12-26T11:00:39+00:00",
+  "environment": {
+    "cpu_count": 4,
+    "machine": "x86_64",
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "packages": {
+      "anyascii": "0.3.3",
+      "joinless": "0.1.0",
+      "rapidfuzz": "4.0.1"
+    },
+    "processor": "x86_64",
+    "python": "3.13.18"
+  },
+  "kind": "sanctions-synthetic-alias-evaluation",
+  "lists": {
+    "uk-sanctions-list": {
+      "attribution": "Contains public sector information licensed under the Open Government Licence v3.0.",
+      "fetched_at": "2026-12-26T09:34:38+00:00",
+      "files": {
+        "UK-Sanctions-List.csv": {
+          "bytes": 50665292,
+          "sha256": "35b215bff9583954cb0b6b3eaef0b85f2f43052e85a04691916d1e3ce6a05d7c",
+          "url": "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv"
+        }
+      },
+      "licence": "Open Government Licence v3.0",
+      "publisher": "UK Foreign, Commonwealth and Development Office"
+    },
+    "us-ofac-sdn": {
+      "fetched_at": "2026-12-26T09:34:37+00:00",
+      "files": {
+        "ADD.CSV": {
+          "bytes": 1699674,
+          "sha256": "e834a2499f5079d9dde18a407755848c7984dd4c730e0c7673f2c9357302bb93",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ADD.CSV"
+        },
+        "ALT.CSV": {
+          "bytes": 1066567,
+          "sha256": "311110463230496d876ea15dab1030d7aae84e05d73ae9a08938389cbfffc59d",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ALT.CSV"
+        },
+        "SDN.CSV": {
+          "bytes": 5873521,
+          "sha256": "067395a42033cca889fc746155a93f79a566d625c94673ae0e34c12714ceb0f8",
+          "url": "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV"
+        }
+      },
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "publisher": "US Department of the Treasury, Office of Foreign Assets Control"
+    }
+  },
+  "negatives_per_split": 2000,
+  "not": "This is not the OpenSanctions benchmark; no labelled pairs are used.",
+  "results": {
+    "uk-sanctions-list": {
+      "entries": 6478,
+      "ms_per_query": 16.91,
+      "names": 15968,
+      "negatives_available": 5847,
+      "report": {
+        "at_review_rates": [
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.4733637747336377,
+              "review_rate": 0.005,
+              "threshold": 0.9547614234983619
+            },
+            "target_review_rate": 0.005,
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.487892838742916,
+              "review_rate": 0.0075,
+              "threshold": 0.9547614234983619
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.541349568746829,
+              "review_rate": 0.01,
+              "threshold": 0.9151573455994515
+            },
+            "target_review_rate": 0.01,
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.5466254507985574,
+              "review_rate": 0.015,
+              "threshold": 0.9151573455994515
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.5966514459665144,
+              "review_rate": 0.02,
+              "threshold": 0.8498223034926159
+            },
+            "target_review_rate": 0.02,
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.6012364760432767,
+              "review_rate": 0.022,
+              "threshold": 0.8498223034926159
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.6707255200405885,
+              "review_rate": 0.05,
+              "threshold": 0.6128881131517752
+            },
+            "target_review_rate": 0.05,
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.6754250386398764,
+              "review_rate": 0.053,
+              "threshold": 0.6128881131517752
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.7194317605276509,
+              "review_rate": 0.1,
+              "threshold": 0.3712638409439139
+            },
+            "target_review_rate": 0.1,
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.7393096342091705,
+              "review_rate": 0.097,
+              "threshold": 0.3712638409439139
+            }
+          }
+        ],
+        "at_thresholds": {
+          "match": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.46169457128361235,
+              "review_rate": 0.004,
+              "threshold": 0.96
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.4739824832560536,
+              "review_rate": 0.0065,
+              "threshold": 0.96
+            }
+          },
+          "review": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 1971,
+              "recall": 0.7179096905124303,
+              "review_rate": 0.096,
+              "threshold": 0.38
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 1941,
+              "recall": 0.7372488408037094,
+              "review_rate": 0.096,
+              "threshold": 0.38
+            }
+          }
+        },
+        "cases": {
+          "dev:alias:organization": 544,
+          "dev:alias:person": 1413,
+          "dev:alias:vessel": 14,
+          "dev:negative:surname-swap": 1418,
+          "dev:negative:word-swap": 582,
+          "test:alias:organization": 532,
+          "test:alias:person": 1380,
+          "test:alias:vessel": 29,
+          "test:negative:surname-swap": 1389,
+          "test:negative:word-swap": 611
+        },
+        "test_at_review_rates_by_kind_and_stratum": [
+          {
+            "positives": {
+              "organization": {
+                "different-name": 156,
+                "partly-different": 60,
+                "spelling-variant": 316
+              },
+              "person": {
+                "different-name": 86,
+                "partly-different": 31,
+                "spelling-variant": 1263
+              },
+              "vessel": {
+                "different-name": 23,
+                "spelling-variant": 6
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.25316455696202533
+              },
+              "person": {
+                "different-name": 0.0,
+                "partly-different": 0.06451612903225806,
+                "spelling-variant": 0.684085510688836
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "spelling-variant": 0.16666666666666666
+              }
+            },
+            "target_review_rate": 0.005,
+            "threshold": 0.9547614234983619
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 156,
+                "partly-different": 60,
+                "spelling-variant": 316
+              },
+              "person": {
+                "different-name": 86,
+                "partly-different": 31,
+                "spelling-variant": 1263
+              },
+              "vessel": {
+                "different-name": 23,
+                "spelling-variant": 6
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.31962025316455694
+              },
+              "person": {
+                "different-name": 0.0,
+                "partly-different": 0.0967741935483871,
+                "spelling-variant": 0.7569279493269992
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "spelling-variant": 0.16666666666666666
+              }
+            },
+            "target_review_rate": 0.01,
+            "threshold": 0.9151573455994515
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 156,
+                "partly-different": 60,
+                "spelling-variant": 316
+              },
+              "person": {
+                "different-name": 86,
+                "partly-different": 31,
+                "spelling-variant": 1263
+              },
+              "vessel": {
+                "different-name": 23,
+                "spelling-variant": 6
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.0,
+                "partly-different": 0.05,
+                "spelling-variant": 0.4208860759493671
+              },
+              "person": {
+                "different-name": 0.0,
+                "partly-different": 0.12903225806451613,
+                "spelling-variant": 0.8107680126682502
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "spelling-variant": 0.5
+              }
+            },
+            "target_review_rate": 0.02,
+            "threshold": 0.8498223034926159
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 156,
+                "partly-different": 60,
+                "spelling-variant": 316
+              },
+              "person": {
+                "different-name": 86,
+                "partly-different": 31,
+                "spelling-variant": 1263
+              },
+              "vessel": {
+                "different-name": 23,
+                "spelling-variant": 6
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.0,
+                "partly-different": 0.1,
+                "spelling-variant": 0.5822784810126582
+              },
+              "person": {
+                "different-name": 0.0,
+                "partly-different": 0.1935483870967742,
+                "spelling-variant": 0.8788598574821853
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "spelling-variant": 0.8333333333333334
+              }
+            },
+            "target_review_rate": 0.05,
+            "threshold": 0.6128881131517752
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 156,
+                "partly-different": 60,
+                "spelling-variant": 316
+              },
+              "person": {
+                "different-name": 86,
+                "partly-different": 31,
+                "spelling-variant": 1263
+              },
+              "vessel": {
+                "different-name": 23,
+                "spelling-variant": 6
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.05128205128205128,
+                "partly-different": 0.23333333333333334,
+                "spelling-variant": 0.7373417721518988
+              },
+              "person": {
+                "different-name": 0.0,
+                "partly-different": 0.25806451612903225,
+                "spelling-variant": 0.9239904988123515
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "spelling-variant": 0.8333333333333334
+              }
+            },
+            "target_review_rate": 0.1,
+            "threshold": 0.3712638409439139
+          }
+        ],
+        "test_at_review_rates_spelling_variants": [
+          {
+            "recall": 0.5962145110410094,
+            "target_review_rate": 0.005
+          },
+          {
+            "recall": 0.6675078864353312,
+            "target_review_rate": 0.01
+          },
+          {
+            "recall": 0.7318611987381703,
+            "target_review_rate": 0.02
+          },
+          {
+            "recall": 0.8195583596214511,
+            "target_review_rate": 0.05
+          },
+          {
+            "recall": 0.886435331230284,
+            "target_review_rate": 0.1
+          }
+        ],
+        "test_positive_wrong_entry_at_match": 0.013395157135497167,
+        "test_recall_at_review_by_family": {
+          "alias:organization": 0.4774436090225564,
+          "alias:person": 0.8492753623188406,
+          "alias:vessel": 0.1724137931034483
+        },
+        "test_recall_at_review_by_stratum": {
+          "different-name": 0.03018867924528302,
+          "partly-different": 0.23076923076923078,
+          "similar-letters": 0.888599348534202,
+          "spelling-variant": 0.8845425867507887
+        },
+        "test_top1_accuracy": 0.8021638330757341
+      },
+      "seconds_screening": 133.8,
+      "thresholds_from_dev_rules": {
+        "match": 0.9547614234983619,
+        "review": 0.3712638409439139
+      }
+    },
+    "us-ofac-sdn": {
+      "entries": 19635,
+      "ms_per_query": 25.6,
+      "names": 31821,
+      "negatives_available": 17563,
+      "report": {
+        "at_review_rates": [
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.4587565023532326,
+              "review_rate": 0.005,
+              "threshold": 0.8443643576117065
+            },
+            "target_review_rate": 0.005,
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.4709099950273496,
+              "review_rate": 0.0125,
+              "threshold": 0.8443643576117065
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.5194451325241516,
+              "review_rate": 0.01,
+              "threshold": 0.7319920291650373
+            },
+            "target_review_rate": 0.01,
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.5372948781700646,
+              "review_rate": 0.0235,
+              "threshold": 0.7319920291650373
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.5667574931880109,
+              "review_rate": 0.02,
+              "threshold": 0.5890510420932298
+            },
+            "target_review_rate": 0.02,
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.5750870213823969,
+              "review_rate": 0.035,
+              "threshold": 0.5890510420932298
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.6150606886301709,
+              "review_rate": 0.05,
+              "threshold": 0.43341327936271895
+            },
+            "target_review_rate": 0.05,
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.6156141223272004,
+              "review_rate": 0.0715,
+              "threshold": 0.43341327936271895
+            }
+          },
+          {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.6390884320039634,
+              "review_rate": 0.1,
+              "threshold": 0.3431413066128022
+            },
+            "target_review_rate": 0.1,
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.6397314768771756,
+              "review_rate": 0.1175,
+              "threshold": 0.3431413066128022
+            }
+          }
+        ],
+        "at_thresholds": {
+          "match": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.3036908595491702,
+              "review_rate": 0.001,
+              "threshold": 0.96
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.31874689209348583,
+              "review_rate": 0.0015,
+              "threshold": 0.96
+            }
+          },
+          "review": {
+            "dev": {
+              "negatives": 2000,
+              "positives": 4037,
+              "recall": 0.6316571711667079,
+              "review_rate": 0.0745,
+              "threshold": 0.38
+            },
+            "test": {
+              "negatives": 2000,
+              "positives": 4022,
+              "recall": 0.6295375435106912,
+              "review_rate": 0.0955,
+              "threshold": 0.38
+            }
+          }
+        },
+        "cases": {
+          "dev:alias:aircraft": 2,
+          "dev:alias:organization": 2156,
+          "dev:alias:person": 1809,
+          "dev:alias:vessel": 70,
+          "dev:negative:surname-swap": 837,
+          "dev:negative:word-swap": 1163,
+          "test:alias:organization": 2124,
+          "test:alias:person": 1825,
+          "test:alias:vessel": 73,
+          "test:negative:surname-swap": 862,
+          "test:negative:word-swap": 1138
+        },
+        "test_at_review_rates_by_kind_and_stratum": [
+          {
+            "positives": {
+              "organization": {
+                "different-name": 639,
+                "partly-different": 278,
+                "spelling-variant": 1207
+              },
+              "person": {
+                "different-name": 131,
+                "partly-different": 116,
+                "spelling-variant": 1578
+              },
+              "vessel": {
+                "different-name": 59,
+                "partly-different": 1,
+                "spelling-variant": 13
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.003129890453834116,
+                "partly-different": 0.06115107913669065,
+                "spelling-variant": 0.4755592377796189
+              },
+              "person": {
+                "different-name": 0.007633587786259542,
+                "partly-different": 0.14655172413793102,
+                "spelling-variant": 0.8111533586818758
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.23076923076923078
+              }
+            },
+            "target_review_rate": 0.005,
+            "threshold": 0.8443643576117065
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 639,
+                "partly-different": 278,
+                "spelling-variant": 1207
+              },
+              "person": {
+                "different-name": 131,
+                "partly-different": 116,
+                "spelling-variant": 1578
+              },
+              "vessel": {
+                "different-name": 59,
+                "partly-different": 1,
+                "spelling-variant": 13
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.004694835680751174,
+                "partly-different": 0.12589928057553956,
+                "spelling-variant": 0.5898922949461475
+              },
+              "person": {
+                "different-name": 0.015267175572519083,
+                "partly-different": 0.1896551724137931,
+                "spelling-variant": 0.8770595690747782
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.23076923076923078
+              }
+            },
+            "target_review_rate": 0.01,
+            "threshold": 0.7319920291650373
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 639,
+                "partly-different": 278,
+                "spelling-variant": 1207
+              },
+              "person": {
+                "different-name": 131,
+                "partly-different": 116,
+                "spelling-variant": 1578
+              },
+              "vessel": {
+                "different-name": 59,
+                "partly-different": 1,
+                "spelling-variant": 13
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.009389671361502348,
+                "partly-different": 0.18705035971223022,
+                "spelling-variant": 0.656172328086164
+              },
+              "person": {
+                "different-name": 0.015267175572519083,
+                "partly-different": 0.2413793103448276,
+                "spelling-variant": 0.9062103929024081
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.23076923076923078
+              }
+            },
+            "target_review_rate": 0.02,
+            "threshold": 0.5890510420932298
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 639,
+                "partly-different": 278,
+                "spelling-variant": 1207
+              },
+              "person": {
+                "different-name": 131,
+                "partly-different": 116,
+                "spelling-variant": 1578
+              },
+              "vessel": {
+                "different-name": 59,
+                "partly-different": 1,
+                "spelling-variant": 13
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.02190923317683881,
+                "partly-different": 0.2446043165467626,
+                "spelling-variant": 0.7340513670256835
+              },
+              "person": {
+                "different-name": 0.022900763358778626,
+                "partly-different": 0.3017241379310345,
+                "spelling-variant": 0.9290240811153359
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.3076923076923077
+              }
+            },
+            "target_review_rate": 0.05,
+            "threshold": 0.43341327936271895
+          },
+          {
+            "positives": {
+              "organization": {
+                "different-name": 639,
+                "partly-different": 278,
+                "spelling-variant": 1207
+              },
+              "person": {
+                "different-name": 131,
+                "partly-different": 116,
+                "spelling-variant": 1578
+              },
+              "vessel": {
+                "different-name": 59,
+                "partly-different": 1,
+                "spelling-variant": 13
+              }
+            },
+            "recall": {
+              "organization": {
+                "different-name": 0.03912363067292645,
+                "partly-different": 0.31654676258992803,
+                "spelling-variant": 0.768019884009942
+              },
+              "person": {
+                "different-name": 0.03816793893129771,
+                "partly-different": 0.3275862068965517,
+                "spelling-variant": 0.94106463878327
+              },
+              "vessel": {
+                "different-name": 0.0,
+                "partly-different": 0.0,
+                "spelling-variant": 0.38461538461538464
+              }
+            },
+            "target_review_rate": 0.1,
+            "threshold": 0.3431413066128022
+          }
+        ],
+        "test_at_review_rates_spelling_variants": [
+          {
+            "recall": 0.6636883488205861,
+            "target_review_rate": 0.005
+          },
+          {
+            "recall": 0.7501786990707648,
+            "target_review_rate": 0.01
+          },
+          {
+            "recall": 0.7952108649035025,
+            "target_review_rate": 0.02
+          },
+          {
+            "recall": 0.8420300214438885,
+            "target_review_rate": 0.05
+          },
+          {
+            "recall": 0.863831308077198,
+            "target_review_rate": 0.1
+          }
+        ],
+        "test_positive_wrong_entry_at_match": 0.011437095972153158,
+        "test_recall_at_review_by_family": {
+          "alias:organization": 0.4764595103578154,
+          "alias:person": 0.8306849315068493,
+          "alias:vessel": 0.0547945205479452
+        },
+        "test_recall_at_review_by_stratum": {
+          "different-name": 0.030156815440289506,
+          "partly-different": 0.2911392405063291,
+          "similar-letters": 0.8237359550561798,
+          "spelling-variant": 0.8548963545389564
+        },
+        "test_top1_accuracy": 0.7235206364992541
+      },
+      "seconds_screening": 308.7,
+      "thresholds_from_dev_rules": {
+        "match": 0.8443643576117065,
+        "review": 0.3431413066128022
+      }
+    }
+  },
+  "scorer_fitted_on": {
+    "cases": 6037,
+    "depth": 3,
+    "fitted_at": "2026-12-26T10:49:36+00:00",
+    "negatives_per_split": 2000,
+    "pairs": 585713,
+    "positive_cases": 4037,
+    "positive_pairs": 7195,
+    "scikit_learn": "1.10.0",
+    "seed": 0,
+    "source": "us-ofac-sdn",
+    "split": "dev",
+    "trees": 300
+  },
+  "seed": 0,
+  "shipped_thresholds": {
+    "match": 0.96,
+    "review": 0.38
+  }
+}
