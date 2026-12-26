@@ -34,6 +34,7 @@ from typing import Any
 import numpy as np
 from run_valid import _crossfit_f1, _Uncalibrated
 
+import joinless
 from joinless.engine import FieldSpec, Matcher, Schema, ScoredPair
 
 Record = dict[str, Any]
@@ -193,6 +194,9 @@ def run(
 
     result: dict[str, Any] = {
         "benchmark": directory.name,
+        # The shared environment may install joinless from another checkout: say
+        # which code was measured.
+        "joinless": joinless.__file__,
         "flatten": flatten,
         "seed": seed,
         "known_entities": matcher.uses_known_entities,

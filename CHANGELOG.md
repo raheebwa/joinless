@@ -24,6 +24,24 @@ warns nobody.
   `scripts/fetch_sanctions_lists.py` to download them and a synthetic alias evaluation
   ([docs/engine/sanctions.md](docs/engine/sanctions.md)).
 - `anyascii` (ISC) in the `engine` extra, for transliteration.
+- `benchmarks/public/run_small_lists.py` scores every validation pair in its whole
+  tables and again in a short list drawn around it, and reports how far the two
+  disagree.
+
+### Fixed
+
+- A pair in a short list is no longer called a sure match because nothing else in the
+  list resembles it. The matcher keeps a second classifier, trained on pairs in short
+  lists and alone, for tables much smaller than the ones it learned from; whole tables
+  are scored as before ([robustness.md](benchmarks/public/experiments/robustness.md)).
+- Calibration no longer makes a probability out of two or three validation pairs, and
+  the three-answer thresholds are fitted on cross-fitted probabilities, so they no
+  longer all land on one step fitted to a couple of pairs.
+
+### Changed
+
+- A saved matcher is written as format `joinless.engine.Matcher/2`; files written
+  before this change are refused on load and must be fitted again.
 
 ## [0.1.0] - 2026-08-14
 
