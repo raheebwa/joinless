@@ -170,3 +170,33 @@ def test_identical_values_leave_nothing_unmatched() -> None:
     for name in ("token", "code", "num"):
         assert row[f"title__{name}_unmatched_max"] == 0
     assert row["title__idf_unmatched_max"] == row["title__idf_unmatched_top_max"] == 0
+
+
+def test_a_model_number_one_character_away_is_a_near_miss_not_a_match() -> None:
+    sibling, unrelated, same = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin AB-1234 camera"}],
+        [
+            {"id": 2, "title": "Varokin AB-1235 camera"},
+            {"id": 3, "title": "Varokin XQ-9 camera"},
+            {"id": 4, "title": "Varokin camera AB1234"},
+        ],
+    )
+    assert sibling["title__code_near_miss"] > 0.8
+    assert sibling["title__code_digit_conflict"] == 1
+    assert unrelated["title__code_near_miss"] < 0.5
+    assert unrelated["title__code_digit_conflict"] == 0
+    assert sibling["title__code_best"] == sibling["title__code_near_miss"]
+    assert same["title__code_best"] == 1
+    assert same["title__code_near_miss"] == same["title__code_digit_conflict"] == 0
+
+
+def test_near_misses_are_unknown_when_a_side_has_no_model_number() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin AB-1234 camera"}],
+        [{"id": 2, "title": "Varokin camera"}],
+    )
+    assert math.isnan(row["title__code_best"])
+    assert math.isnan(row["title__code_near_miss"])
+    assert math.isnan(row["title__code_digit_conflict"])

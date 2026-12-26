@@ -31,6 +31,11 @@ Per field, by kind (``·`` marks a feature every kind has):
   none shared), all equal, how many sides have none, and how many each side has that
   the other lacks, the smaller and the larger count (``*_unmatched_min`` / ``_max``;
   also over words as ``token_unmatched_*``) (name, text, code).
+- ``code_best``: the closest two model numbers come (normalised edit similarity, 1 when
+  one is shared); ``code_near_miss``: the same over the numbers each side has and the
+  other lacks, so ``AB-1234`` against ``AB-1235`` scores high; ``code_digit_conflict``:
+  two such numbers of the same shape that differ only in their digits (name, text,
+  code). Unknown when a side has no model number.
 - ``rel_diff`` (number): ``|a - b| / max(|a|, |b|)``.
 - ``days`` and ``same_year`` (date).
 
@@ -41,6 +46,7 @@ description on the other is caught.
 
 from __future__ import annotations
 
+import re
 import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -50,7 +56,7 @@ from typing import Any
 import numpy as np
 import scipy.sparse as sp
 from rapidfuzz import fuzz
-from rapidfuzz.distance import JaroWinkler
+from rapidfuzz.distance import JaroWinkler, Levenshtein
 from rapidfuzz.process import cpdist
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -72,6 +78,8 @@ _HASH_BITS = 24
 _FUZZY_CHARS = 300
 _CHAR_FEATURES = 200_000
 _WORD_PATTERN = r"(?u)\b\w+\b"
+_DIGIT = re.compile(r"\d")
+_NEAR_MISS_MIN_LENGTH = 3
 
 
 def _key(text: str) -> int:
@@ -157,6 +165,41 @@ def _positive(rows: sp.csr_matrix) -> sp.csr_matrix:
     out.data[out.data < 1e-6] = 0.0
     out.eliminate_zeros()
     return out
+
+
+def _code_near_misses(
+    a: Sequence[frozenset[str]],
+    b: Sequence[frozenset[str]],
+    li: Array,
+    ri: Array,
+    missing: Array,
+) -> Column:
+    """How close the model numbers of two records come without being the same."""
+    best = np.full(len(li), np.nan)
+    near = np.full(len(li), np.nan)
+    digits = np.full(len(li), np.nan)
+    for k, (i, j) in enumerate(zip(li.tolist(), ri.tolist(), strict=True)):
+        x, y = a[i], b[j]
+        if not x or not y:
+            continue
+        only_x = [c for c in x - y if len(c) >= _NEAR_MISS_MIN_LENGTH]
+        only_y = [c for c in y - x if len(c) >= _NEAR_MISS_MIN_LENGTH]
+        near[k] = max(
+            (Levenshtein.normalized_similarity(p, q) for p in only_x for q in only_y),
+            default=0.0,
+        )
+        best[k] = (
+            1.0
+            if x & y
+            else max(Levenshtein.normalized_similarity(p, q) for p in x for q in y)
+        )
+        shapes = {_DIGIT.sub("#", c) for c in only_x}
+        digits[k] = float(any(_DIGIT.sub("#", c) in shapes for c in only_y))
+    return [
+        ("code_best", _with_missing(best, missing)),
+        ("code_near_miss", _with_missing(near, missing)),
+        ("code_digit_conflict", _with_missing(digits, missing)),
+    ]
 
 
 def _paired(
@@ -273,6 +316,7 @@ class _Strings:
             )
         if kind in ("name", "text", "code"):
             out += _set_features("code", a.codes, b.codes, li, ri, missing)
+            out += _code_near_misses(a.code_sets, b.code_sets, li, ri, missing)
             out += _set_features("num", a.numbers, b.numbers, li, ri, missing)
         return [(f"{self.label}__{name}", values) for name, values in out]
 
