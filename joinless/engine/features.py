@@ -100,6 +100,7 @@ from joinless.engine.text import (
     normalize,
     parse_date,
     parse_number,
+    quantities_agree,
     quantities_by_unit,
 )
 
@@ -284,7 +285,7 @@ def _quantities(
         x, y = a[i], b[j]
         for unit in x.keys() & y.keys():
             shared[k] += 1
-            agree[k] += bool(x[unit] & y[unit])
+            agree[k] += quantities_agree(x[unit], y[unit])
     return [
         ("qty_units_shared", _with_missing(shared, missing)),
         ("qty_agree", _with_missing(agree, missing)),

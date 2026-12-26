@@ -16,6 +16,7 @@ from joinless.engine.text import (
     normalize,
     parse_date,
     parse_number,
+    quantities_agree,
     quantities_by_unit,
 )
 
@@ -106,6 +107,53 @@ def test_quantities_are_grouped_by_unit_and_bare_numbers_left_out() -> None:
         "ghz": frozenset({"2ghz"}),
         "in": frozenset({"46in"}),
     }
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("10.1 megapixels", "10 megapixel"),
+        ("12.3MP", "12MP"),
+        ("9.1MP", "9MP"),
+        ("9.9MP", "10MP"),
+        ("46in", "46 inch"),
+        ("1.5kg", "1500g"),
+        ("8GB 2GB", "2GB"),
+    ],
+)
+def test_quantities_agree_when_one_is_the_other_stated_less_precisely(
+    left: str, right: str
+) -> None:
+    x = quantities_by_unit(extract_numbers(left))
+    y = quantities_by_unit(extract_numbers(right))
+    (unit,) = x.keys() & y.keys()
+    assert quantities_agree(x[unit], y[unit])
+    assert quantities_agree(y[unit], x[unit])
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("8GB", "16GB"),
+        ("46in", "52 inch"),
+        ("2.7in", "2.5in"),
+        ("10.1MP", "11MP"),
+        ("2.0 GHz", "2.2 GHz"),
+    ],
+)
+def test_quantities_that_differ_beyond_their_precision_do_not_agree(
+    left: str, right: str
+) -> None:
+    x = quantities_by_unit(extract_numbers(left))
+    y = quantities_by_unit(extract_numbers(right))
+    (unit,) = x.keys() & y.keys()
+    assert not quantities_agree(x[unit], y[unit])
+
+
+def test_quantities_in_exponent_form_agree_only_when_equal() -> None:
+    huge = frozenset({"1e+06x"})
+    assert quantities_agree(huge, huge)
+    assert not quantities_agree(huge, frozenset({"1x"}))
 
 
 def test_spelled_out_units_read_as_their_short_forms() -> None:

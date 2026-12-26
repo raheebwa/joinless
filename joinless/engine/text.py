@@ -76,7 +76,7 @@ _NOT_SUFFIXES = frozenset({"a", "an", "as", "at", "by", "in", "of", "on", "or", 
 _SUFFIX_MAX = 2
 # A model number ending in a letter or two after its digits: "qx1100is", "ab12b".
 _SUFFIXED = re.compile(rf"([a-z0-9]*[a-z][a-z0-9]*\d)([a-z]{{1,{_SUFFIX_MAX}}})")
-_QUANTITY = re.compile(r"[\d.]+(?:e[+-]\d+)?([a-z]+)")
+_QUANTITY = re.compile(r"([\d.]+(?:e[+-]\d+)?)([a-z]+)")
 
 _DATE_FORMATS = (
     "%m/%d/%Y",
@@ -262,5 +262,45 @@ def quantities_by_unit(numbers: frozenset[str]) -> dict[str, frozenset[str]]:
     for number in numbers:
         unit = _QUANTITY.fullmatch(number)
         if unit is not None:
-            grouped.setdefault(unit.group(1), set()).add(number)
+            grouped.setdefault(unit.group(2), set()).add(number)
     return {unit: frozenset(values) for unit, values in grouped.items()}
+
+
+# The most a rounded quantity may differ from the precise one, as a share of it.
+_ROUNDING_SHARE = 0.05
+
+
+def _value_and_step(quantity: str) -> tuple[float, float]:
+    """A quantity's value and the size of the last digit it was stated to."""
+    match = _QUANTITY.fullmatch(quantity)
+    assert match is not None
+    digits = match.group(1)
+    if "e" in digits:
+        return float(digits), 0.0
+    _, _, decimals = digits.partition(".")
+    return float(digits), 10.0 ** -len(decimals)
+
+
+def _same_quantity(x: str, y: str) -> bool:
+    (value_x, step_x), (value_y, step_y) = _value_and_step(x), _value_and_step(y)
+    if step_x == step_y:
+        return value_x == value_y
+    coarse, step, fine = value_x, step_x, value_y
+    if step_y > step_x:
+        coarse, step, fine = value_y, step_y, value_x
+    # Rounded to the coarse value's last digit, or cut there, and close: "2.0 GHz"
+    # reads as "2ghz", whose last digit cannot tell it from 2.2.
+    slack = step * 1e-9
+    rounds = coarse - step / 2 - slack <= fine < coarse + step - slack
+    return rounds and abs(fine - coarse) <= _ROUNDING_SHARE * abs(coarse)
+
+
+def quantities_agree(a: frozenset[str], b: frozenset[str]) -> bool:
+    """Whether two sets of quantities in one unit share a value, up to rounding.
+
+    One listing states "10.1 megapixels" where another rounds to "10 megapixel", and
+    both describe one camera, so a value agrees with a less precise one that it rounds
+    or cuts to, if within 5% of it: 10.1 and 9.9 agree with 10, 10.1 not with 11, 2.2
+    not with 2, 2.7 not with 2.5, 8 not with 16.
+    """
+    return any(_same_quantity(x, y) for x in a for y in b)

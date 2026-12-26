@@ -169,6 +169,19 @@ def test_quantities_in_one_unit_that_differ_are_a_conflict_whatever_the_price() 
     assert same["all__qty_agree"] == 1
 
 
+def test_a_quantity_rounded_on_one_side_is_no_conflict() -> None:
+    rounded, other = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin camera 10.1 megapixels 2.7in"}],
+        [
+            {"id": 2, "title": "Varokin camera 10 megapixel 2.7 inch"},
+            {"id": 3, "title": "Varokin camera 10.1 megapixels 2.5in"},
+        ],
+    )
+    assert (rounded["title__qty_agree"], rounded["title__qty_conflict"]) == (2, 0)
+    assert (other["title__qty_agree"], other["title__qty_conflict"]) == (1, 1)
+
+
 def test_quantity_features_are_unknown_for_a_missing_value() -> None:
     (row,) = _features(
         Schema([FieldSpec("title", kind="name"), FieldSpec("note", kind="text")]),
