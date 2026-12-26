@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from joinless.engine import FieldSpec, Schema
-from joinless.engine.entities import EntityClassifier
+from joinless.engine.entities import EntityClassifier, attribute_tokens
 
 SCHEMA = Schema([FieldSpec("title"), FieldSpec("note", kind="text")])
 
@@ -153,9 +153,84 @@ def test_a_record_with_no_identity_text_is_still_scored() -> None:
 
 def test_the_classifier_keeps_a_bounded_number_of_weights_per_entity() -> None:
     # One weight per entity and per n-gram: on large lists an unbounded vocabulary
-    # would cost gigabytes, so each view keeps its most frequent n-grams only.
+    # would cost gigabytes, so each of the three views keeps its most frequent
+    # n-grams only.
     classifier, table = _fit(max_features=20)
     assert classifier.model is not None
-    assert classifier.model.coef_.shape == (len(classifier.entities), 40)
+    assert classifier.model.coef_.shape == (len(classifier.entities), 60)
     (row,) = _ask(classifier, table, [("n1", "n2")])
     assert np.isfinite(list(row.values())).all()
+
+
+def test_a_number_written_apart_or_together_is_one_attribute() -> None:
+    assert "64gb" in attribute_tokens("kingston 64 gb card")
+    assert "64gb" in attribute_tokens("kingston 64gb card")
+    assert {"eap115", "115"} <= set(attribute_tokens("tp link eap115"))
+    assert "eap115" in attribute_tokens("tp link eap 115")
+    assert {"27.5x2.40", "27.5", "2.40"} <= set(attribute_tokens("tyre 27.5x2.40"))
+    assert attribute_tokens("hard drive black") == []
+
+
+# Two cards of one range: the 64GB one always listed with "Select Plus", the 128GB
+# one never.
+CARDS = {
+    "c64": [
+        "Kelvo Canvas Select Plus card 64GB",
+        "Kelvo Canvas Select Plus 64GB",
+        "Canvas Select Plus memory card 64GB Kelvo",
+    ],
+    "c128": [
+        "Kelvo Canvas card 128GB",
+        "Kelvo 128GB Canvas",
+        "Canvas memory 128GB Kelvo",
+    ],
+}
+
+
+def test_a_listing_is_placed_by_its_capacity_more_than_by_its_wording() -> None:
+    records: list[dict[str, object]] = []
+    pairs: list[tuple[str, str, int]] = []
+    for name, titles in CARDS.items():
+        ids = [f"{name}-{k}" for k in range(len(titles))]
+        records += [{"id": i, "title": t, "note": None} for i, t in zip(ids, titles)]
+        pairs += [(ids[0], i, 1) for i in ids[1:]]
+    pairs.append(("c64-0", "c128-0", 0))
+    # Worded like the 64GB card, and the capacity written apart.
+    records.append(
+        {"id": "new", "title": "Kelvo Canvas Select Plus card 128 GB", "note": None}
+    )
+    classifier = EntityClassifier(SCHEMA).fit(
+        records,
+        records,
+        _rows(records, [p[0] for p in pairs]),
+        _rows(records, [p[1] for p in pairs]),
+        np.array([p[2] for p in pairs]),
+    )
+    big, small = _ask(classifier, records, [("new", "c128-1"), ("new", "c64-1")])
+    assert big["entity__same_top"] == 1
+    assert small["entity__same_top"] == 0
+
+
+def test_lists_without_numbers_are_classified_on_their_words() -> None:
+    words = {
+        "red": ["Selvo red lamp", "red Selvo lamp", "lamp Selvo red"],
+        "blue": ["Selvo blue chair", "blue Selvo chair", "chair Selvo blue"],
+    }
+    records: list[dict[str, object]] = []
+    pairs: list[tuple[str, str, int]] = []
+    for name, titles in words.items():
+        ids = [f"{name}-{k}" for k in range(len(titles))]
+        records += [{"id": i, "title": t, "note": None} for i, t in zip(ids, titles)]
+        pairs += [(ids[0], i, 1) for i in ids[1:]]
+    pairs.append(("red-0", "blue-0", 0))
+    records.append({"id": "new", "title": "Selvo lamp in red", "note": None})
+    classifier = EntityClassifier(SCHEMA).fit(
+        records,
+        records,
+        _rows(records, [p[0] for p in pairs]),
+        _rows(records, [p[1] for p in pairs]),
+        np.array([p[2] for p in pairs]),
+    )
+    assert classifier.attributes is None
+    (row,) = _ask(classifier, records, [("new", "red-1")])
+    assert row["entity__same_top"] == 1

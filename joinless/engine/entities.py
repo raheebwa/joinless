@@ -8,7 +8,10 @@ discriminative classifier learns what tells each entity from the others: one lin
 support-vector machine per entity (one-vs-rest), over character 2-5-grams and word
 1-2-grams of the record's identity fields (``name`` and ``code`` kinds, else every
 string field), read through :func:`~joinless.engine.lexicon.canonical` so that
-another language's units and product words meet their English form.
+another language's units and product words meet their English form, and over a
+third view of whole words that carry a number (:func:`attribute_tokens`). Each view
+is normalised on its own, so a listing's capacities, speeds and model numbers weigh
+as much together as all its other words: siblings are told apart by those.
 
 This is the difference with resemblance to the nearest labelled records: a sibling
 product that reads almost the same ("DDR4 3200" against "DDR4 3600") is close to the
@@ -44,6 +47,8 @@ are mostly one pair per entity are served by the memory alone.
 
 from __future__ import annotations
 
+import itertools
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -62,6 +67,9 @@ Record = Mapping[str, object]
 Array = np.ndarray[Any, Any]
 
 _CHUNK = 20_000
+_DIGIT = re.compile(r"\d")
+_LETTER = re.compile(r"[^\W\d_]")
+_PART = re.compile(r"[^\W\d_]+|\d+(?:[.,]\d+)?")
 _FEATURES = (
     "same",
     "same_top",
@@ -92,6 +100,30 @@ def _decide(model: LinearSVC, rows: sp.csr_matrix) -> Array:
     """Decision values, one column per entity, also when there are only two."""
     values = np.asarray(model.decision_function(rows), dtype=np.float32)
     return np.column_stack([-values, values]) if values.ndim == 1 else values
+
+
+def attribute_tokens(text: str) -> list[str]:
+    """The words of ``text`` that carry a number, whole, and as they are also written.
+
+    ``64gb``, ``eap115`` and ``3600mhz`` are kept as single tokens, so that ``64gb``
+    and ``128gb`` are two different words rather than strings sharing most of their
+    character n-grams. A word mixing letters and digits also gives its parts
+    (``eap115``: ``115``), and two neighbouring words give their join when it mixes
+    letters and digits (``64 gb``: ``64gb``, ``eap 115``: ``eap115``), so that a
+    model number or a quantity written apart on one listing meets the listing that
+    writes it together.
+    """
+    words = text.split()
+    out = [w for w in words if _DIGIT.search(w)]
+    for word in words:
+        parts = _PART.findall(word)
+        if len(parts) > 1:
+            out += [p for p in parts if _DIGIT.search(p)]
+    for a, b in itertools.pairwise(words):
+        joined = a + b
+        if _DIGIT.search(joined) and _LETTER.search(joined):
+            out.append(joined)
+    return out
 
 
 class _Components:
@@ -139,6 +171,7 @@ class EntityClassifier:
         self.entities: list[Node] = []
         self.word: TfidfVectorizer | None = None
         self.char: TfidfVectorizer | None = None
+        self.attributes: TfidfVectorizer | None = None
         self.model: LinearSVC | None = None
         self.out_of_fold: dict[Node, Array] = {}
 
@@ -156,9 +189,10 @@ class EntityClassifier:
 
     def _rows(self, texts: list[str]) -> sp.csr_matrix:
         assert self.word is not None and self.char is not None
-        return sp.hstack(
-            [self.char.transform(texts), self.word.transform(texts)]
-        ).tocsr()
+        views = [self.char.transform(texts), self.word.transform(texts)]
+        if self.attributes is not None:
+            views.append(self.attributes.transform(texts))
+        return sp.hstack(views).tocsr()
 
     def fit(
         self,
@@ -223,6 +257,16 @@ class EntityClassifier:
             max_features=self.max_features,
             dtype=np.float32,
         ).fit(corpus)
+        self.attributes = (
+            TfidfVectorizer(
+                analyzer=attribute_tokens,
+                sublinear_tf=True,
+                max_features=self.max_features,
+                dtype=np.float32,
+            ).fit(corpus)
+            if any(attribute_tokens(text) for text in corpus)
+            else None
+        )
         x = self._rows(corpus)
         y, f = np.array(target), np.array(fold)
         for k in np.unique(f).tolist():
