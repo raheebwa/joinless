@@ -30,6 +30,11 @@ def main() -> None:
     parser.add_argument("bench")
     parser.add_argument("out", type=Path)
     parser.add_argument("--data", type=Path, default=Path("/root/jl-data"))
+    parser.add_argument(
+        "--no-memory",
+        action="store_true",
+        help="never use the memory of entities confirmed in the training labels",
+    )
     args = parser.parse_args()
     root = args.data / args.bench
     left, right = _read(root / "left.jsonl"), _read(root / "right.jsonl")
@@ -39,7 +44,9 @@ def main() -> None:
             (r["left_id"], r["right_id"], int(r["label"])) for r in _read(root / name)
         ]
 
-    matcher = Matcher(Schema.infer(left, right))
+    matcher = Matcher(
+        Schema.infer(left, right), known_entities=False if args.no_memory else None
+    )
     matcher.fit(left, right, pairs("train.jsonl"), pairs("valid.jsonl"))
     test = _read(root / "test.jsonl")
     scored = matcher.score_pairs(
