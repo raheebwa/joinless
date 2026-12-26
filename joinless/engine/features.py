@@ -21,10 +21,16 @@ Per field, by kind (``·`` marks a feature every kind has):
   both tables (name, text; char also code).
 - ``idf_jaccard`` / ``idf_containment``: shared words weighted by inverse document
   frequency, over the union and over the smaller side, a BM25-like overlap (name, text).
+- ``idf_unmatched_min`` / ``_max``: the share of each side's IDF weight that the other
+  side lacks, and ``idf_unmatched_top_min`` / ``_max``: the IDF of the rarest word found
+  on one side only, the smaller and the larger of the two sides (name, text). A rare
+  word on one side only ("pro", "2010", "bundle") is how variants differ.
 - ``contains``: one separator-free code contains the other (code).
 - ``code_*`` and ``num_*``: model numbers and quantities found in the value (see
   :mod:`joinless.engine.text`): shared count, Jaccard, conflict (both sides have some,
-  none shared), all equal, and how many sides have none (name, text, code).
+  none shared), all equal, how many sides have none, and how many each side has that
+  the other lacks, the smaller and the larger count (``*_unmatched_min`` / ``_max``;
+  also over words as ``token_unmatched_*``) (name, text, code).
 - ``rel_diff`` (number): ``|a - b| / max(|a|, |b|)``.
 - ``days`` and ``same_year`` (date).
 
@@ -123,7 +129,34 @@ def _set_features(
             f"{prefix}_empty",
             _with_missing((na == 0).astype(float) + (nb == 0), missing),
         ),
+        (
+            f"{prefix}_unmatched_min",
+            _with_missing(np.minimum(na - shared, nb - shared), missing),
+        ),
+        (
+            f"{prefix}_unmatched_max",
+            _with_missing(np.maximum(na - shared, nb - shared), missing),
+        ),
     ]
+
+
+def _weighted(rows: sp.csr_matrix, weights: Array) -> sp.csr_matrix:
+    out = rows.tocsr(copy=True)
+    out.data = weights[out.indices]
+    return out
+
+
+def _binary(rows: sp.csr_matrix) -> sp.csr_matrix:
+    out = rows.copy()
+    out.data[:] = 1.0
+    return out
+
+
+def _positive(rows: sp.csr_matrix) -> sp.csr_matrix:
+    out = rows.tocsr()
+    out.data[out.data < 1e-6] = 0.0
+    out.eliminate_zeros()
+    return out
 
 
 def _paired(
@@ -214,7 +247,13 @@ class _Strings:
         if kind in ("name", "text"):
             ts = _paired(fuzz.token_set_ratio, a.text, b.text, li, ri) / 100.0
             out.append(("token_set", _with_missing(ts, missing)))
-            out += _set_features("token", a.tokens, b.tokens, li, ri, missing)[1:2]
+            out += [
+                column
+                for column in _set_features(
+                    "token", a.tokens, b.tokens, li, ri, missing
+                )
+                if column[0].endswith(("_jaccard", "_unmatched_min", "_unmatched_max"))
+            ]
         if kind == "code":
             contains = [
                 bool(x) and bool(y) and (x in y or y in x)
@@ -242,21 +281,28 @@ class _Strings:
     ) -> Column:
         assert self.word is not None
         idf = np.asarray(self.word.idf_, dtype=np.float32)
-        a_bin = a.copy()
-        a_bin.data[:] = 1.0
-        b_idf = b.copy()
-        b_idf.data = idf[b_idf.indices]
-        a_idf = a.copy()
-        a_idf.data = idf[a_idf.indices]
-        shared = _rowdot(a_bin, b_idf, li, ri)
-        ta = np.asarray(a_idf.sum(axis=1)).ravel()[li]
-        tb = np.asarray(b_idf.sum(axis=1)).ravel()[ri]
+        a_idf, b_idf = _weighted(a[li], idf), _weighted(b[ri], idf)
+        a_bin, b_bin = _binary(a_idf), _binary(b_idf)
+        shared = np.asarray(a_bin.multiply(b_idf).sum(axis=1)).ravel()
+        ta = np.asarray(a_idf.sum(axis=1)).ravel()
+        tb = np.asarray(b_idf.sum(axis=1)).ravel()
+        # Words of one side the other side lacks, weighted by rarity: a rare word
+        # present on one side only ("pro", "2010", "bundle") is a variant signal.
+        a_only = _positive(a_idf - a_idf.multiply(b_bin))
+        b_only = _positive(b_idf - b_idf.multiply(a_bin))
+        top_a = a_only.max(axis=1).toarray().ravel()
+        top_b = b_only.max(axis=1).toarray().ravel()
         with np.errstate(invalid="ignore", divide="ignore"):
             jaccard = shared / (ta + tb - shared)
             containment = shared / np.minimum(ta, tb)
+            share_a, share_b = (ta - shared) / ta, (tb - shared) / tb
         return [
             ("idf_jaccard", _with_missing(jaccard, missing)),
             ("idf_containment", _with_missing(containment, missing)),
+            ("idf_unmatched_min", _with_missing(np.fmin(share_a, share_b), missing)),
+            ("idf_unmatched_max", _with_missing(np.fmax(share_a, share_b), missing)),
+            ("idf_unmatched_top_min", _with_missing(np.minimum(top_a, top_b), missing)),
+            ("idf_unmatched_top_max", _with_missing(np.maximum(top_a, top_b), missing)),
         ]
 
 

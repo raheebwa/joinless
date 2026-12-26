@@ -129,3 +129,44 @@ def test_a_field_never_present_in_fitting_still_yields_its_features() -> None:
     )
     assert row["note__missing_left"] == row["note__missing_right"] == 1
     assert "note__tfidf_word" not in row
+
+
+def test_words_and_quantities_found_on_one_side_only_are_counted_per_side() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin drive 500GB"}],
+        [{"id": 2, "title": "Varokin drive 1TB 2 pack"}],
+    )
+    # 500gb is unmatched on the left; 1000gb and 2 on the right.
+    assert (row["title__num_unmatched_min"], row["title__num_unmatched_max"]) == (1, 2)
+    # "500gb" left; "1tb", "2", "pack" right.
+    assert row["title__token_unmatched_min"] == 1
+    assert row["title__token_unmatched_max"] == 3
+
+
+def test_an_unmatched_rare_word_weighs_more_than_an_unmatched_common_one() -> None:
+    common = [{"id": i, "title": f"Ostrelo item{i} edition"} for i in range(3, 12)]
+    rows = _features(
+        TITLE,
+        [{"id": 1, "title": "Ostrelo drive"}, *common],
+        [
+            {"id": 2, "title": "Ostrelo drive edition"},
+            {"id": 0, "title": "Ostrelo drive quasar"},
+        ],
+    )
+    plain, rare = rows[0], rows[1]
+    assert plain["title__idf_unmatched_min"] == 0
+    assert 0 < plain["title__idf_unmatched_max"] < rare["title__idf_unmatched_max"]
+    assert plain["title__idf_unmatched_top_max"] < rare["title__idf_unmatched_top_max"]
+    assert rare["title__idf_unmatched_top_min"] == 0
+
+
+def test_identical_values_leave_nothing_unmatched() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Ostrelo drive"}],
+        [{"id": 2, "title": "ostrelo drive"}],
+    )
+    for name in ("token", "code", "num"):
+        assert row[f"title__{name}_unmatched_max"] == 0
+    assert row["title__idf_unmatched_max"] == row["title__idf_unmatched_top_max"] == 0
