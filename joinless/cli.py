@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 """The ``joinless`` console entry point: ``resolve``, ``compare``, ``doctor``,
-``benchmark``, ``report``.
+``benchmark``, ``report``, and the matching engine's ``engine`` and ``serve``.
 
-RFC-0003 names exactly these five commands, and all five now exist.
+RFC-0003 names the first five commands, and all five exist. ADR-0018 adds ``engine
+fit | link | score`` and ``serve`` (the self-hosted HTTP server). Their arguments are
+declared here; what they do lives in :mod:`joinless.engine.commands` and
+:mod:`joinless.engine.server`, imported only when one of them runs, so that a base
+install without the ``engine`` extra keeps the original five commands working.
 
 **``report`` renders a record; it never re-measures** (issue #46, RFC-0003:
 "`report` never measures. A renderer that can compute a missing figure will
@@ -1353,7 +1357,15 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_engine(args: argparse.Namespace) -> int:
+    from joinless.engine import commands
+
+    run: Callable[[argparse.Namespace], int] = getattr(commands, args.engine_command)
+    return run(args)
+
+
 _COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
+    "engine": _cmd_engine,
     "resolve": _cmd_resolve,
     "compare": _cmd_compare,
     "doctor": _cmd_doctor,
@@ -1460,7 +1472,81 @@ def build_parser() -> argparse.ArgumentParser:
         "record", type=Path, help="Path to a benchmarks/*.json run record."
     )
 
+    _add_engine_parsers(subparsers)
     return parser
+
+
+def _add_engine_parsers(subparsers: Any) -> None:
+    engine_parser = subparsers.add_parser(
+        "engine",
+        help="Fit, link and score with the multi-field matching engine (ADR-0018).",
+        description=(
+            "The matching engine. Records are JSON Lines or CSV (by suffix) with an "
+            "'id' field; pairs are files with left_id, right_id and, to fit, label. "
+            "Needs the 'engine' extra."
+        ),
+    )
+    engine_sub = engine_parser.add_subparsers(dest="engine_command", required=True)
+
+    def records(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--left", required=True, type=Path, help="Left records file.")
+        p.add_argument("--right", required=True, type=Path, help="Right records file.")
+
+    fit_parser = engine_sub.add_parser(
+        "fit",
+        help="Learn a matcher from labelled pairs and write it to one file.",
+        description=(
+            "Fit the classifier on --train, calibrate it and fit the match / unsure / "
+            "non-match thresholds on --valid. Test pairs are never given to fit."
+        ),
+    )
+    records(fit_parser)
+    fit_parser.add_argument("--train", required=True, type=Path, help="Labelled pairs.")
+    fit_parser.add_argument("--valid", required=True, type=Path, help="Labelled pairs.")
+    fit_parser.add_argument(
+        "--out", required=True, type=Path, help="Model file to write."
+    )
+    fit_parser.add_argument(
+        "--schema",
+        type=Path,
+        help="JSON list of {name, kind, left?, right?}; inferred from the data if absent.",
+    )
+    fit_parser.add_argument(
+        "--target-precision",
+        type=float,
+        default=0.98,
+        help="Precision each answered band must reach on validation (default: %(default)s).",
+    )
+
+    link_parser = engine_sub.add_parser(
+        "link",
+        help="Link two whole files: blocking, scoring, optional one-to-one.",
+        description="Write every candidate pair not answered non-match, best first.",
+    )
+    link_parser.add_argument("--model", required=True, type=Path, help="Fitted model.")
+    records(link_parser)
+    link_parser.add_argument(
+        "--one-to-one",
+        action="store_true",
+        help="Keep at most one link per record (losers are written as non-match).",
+    )
+    link_parser.add_argument(
+        "--out", type=Path, help="JSON Lines file to write (default: standard output)."
+    )
+
+    score_parser = engine_sub.add_parser(
+        "score",
+        help="Score the given pairs, in order.",
+        description="Write one scored line per pair in --pairs, in the same order.",
+    )
+    score_parser.add_argument("--model", required=True, type=Path, help="Fitted model.")
+    records(score_parser)
+    score_parser.add_argument(
+        "--pairs", required=True, type=Path, help="Pairs file (left_id, right_id)."
+    )
+    score_parser.add_argument(
+        "--out", type=Path, help="JSON Lines file to write (default: standard output)."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
