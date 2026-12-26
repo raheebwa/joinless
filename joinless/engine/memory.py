@@ -47,7 +47,7 @@ import numpy as np
 import scipy.sparse as sp
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from joinless.engine.schema import STRING_KINDS, Schema
+from joinless.engine.schema import STRING_KINDS, FieldSpec, Schema
 from joinless.engine.text import is_missing, normalize
 
 Record = Mapping[str, object]
@@ -121,6 +121,36 @@ def _content(record: Record, keys: Sequence[str]) -> int:
     return zlib.crc32(values.encode())
 
 
+def identity_fields(schema: Schema) -> list[FieldSpec]:
+    """The fields that say which entity a record is: names and codes, else all text."""
+    identity = [f for f in schema.fields if f.kind in _IDENTITY_KINDS]
+    return identity or [f for f in schema.fields if f.kind in STRING_KINDS]
+
+
+def record_nodes(
+    schema: Schema, left: Sequence[Record], right: Sequence[Record]
+) -> tuple[list[Node], list[Node]]:
+    """Each record as a node: its side, its id and its content.
+
+    A right record with the id and content of a left record is that record (a table
+    matched against itself); any other right record is a record of its own.
+    """
+    content = {}
+    out: list[list[Node]] = []
+    for side, records in (("left", left), ("right", right)):
+        keys = [f.left if side == "left" else f.right for f in schema.fields]
+        nodes: list[Node] = []
+        for record in records:
+            node: Node = ("left", str(record.get("id")), _content(record, keys))
+            if side == "left":
+                content[node[1]] = node[2]
+            elif content.get(node[1]) != node[2]:
+                node = ("right", node[1], node[2])
+            nodes.append(node)
+        out.append(nodes)
+    return out[0], out[1]
+
+
 class KnownEntities:
     """Features of a pair from what labelled pairs say about its records."""
 
@@ -128,9 +158,7 @@ class KnownEntities:
 
     def __init__(self, schema: Schema) -> None:
         self.schema = schema
-        identity = [f for f in schema.fields if f.kind in _IDENTITY_KINDS]
-        strings = [f for f in schema.fields if f.kind in STRING_KINDS]
-        self.identity = identity or strings
+        self.identity = identity_fields(schema)
         self.vectorizer: TfidfVectorizer | None = None
 
     def _texts(self, records: Sequence[Record], side: str) -> list[str]:
@@ -154,23 +182,12 @@ class KnownEntities:
     ) -> tuple[Side, Side]:
         """Both tables as the memory sees them."""
         assert self.vectorizer is not None, "fit() first"
-        content = {}
-        out = []
-        for side, records in (("left", left), ("right", right)):
-            keys = [f.left if side == "left" else f.right for f in self.schema.fields]
-            nodes: list[Node] = []
-            for record in records:
-                node: Node = ("left", str(record.get("id")), _content(record, keys))
-                if side == "left":
-                    content[node[1]] = node[2]
-                elif content.get(node[1]) != node[2]:
-                    # Only a right record equal to the left record of its id is that
-                    # record; any other is a record of its own.
-                    node = ("right", node[1], node[2])
-                nodes.append(node)
-            vectors = self.vectorizer.transform(self._texts(records, side)).tocsr()
-            out.append(Side(nodes, vectors))
-        return out[0], out[1]
+        nodes = record_nodes(self.schema, left, right)
+        a, b = (
+            Side(n, self.vectorizer.transform(self._texts(records, side)).tocsr())
+            for n, records, side in zip(nodes, (left, right), ("left", "right"))
+        )
+        return a, b
 
     def remember(self, a: Side, b: Side, li: Array, ri: Array, labels: Array) -> Memory:
         """The known entities that the labelled pairs ``(a[li], b[ri], labels)`` form."""
