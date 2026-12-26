@@ -1,0 +1,391 @@
+# SPDX-License-Identifier: MIT
+"""Pair features: how alike two records are, field by field and as a whole.
+
+Work is split the way ADR-0009 splits it for names: everything that depends on one
+record alone (normal forms, TF-IDF rows, token, code and number sets) is computed once
+per record by :meth:`FeatureSpace.prepare`, and :meth:`FeatureSpace.compute` only
+combines two prepared tables over arrays of row indices, mostly as sparse row-wise
+products.
+
+Per field, by kind (``·`` marks a feature every kind has):
+
+- ``·`` ``missing_left``, ``missing_right``: explicit indicators. Every similarity is
+  NaN when either side is missing, which the gradient-boosted classifier routes on its
+  own, so a missing value is evidence and never an error.
+- ``exact``: equality of normal forms (all string kinds; numbers and dates too).
+- ``jw``: Jaro-Winkler (name, code, categorical).
+- ``token_set``: token-set ratio (name, text).
+- ``token_jaccard``: Jaccard over word sets (name, text).
+- ``tfidf_word`` / ``tfidf_char``: TF-IDF cosine over words and over character
+  3-5-grams (2-4-grams of the separator-free value for codes), fitted on the union of
+  both tables (name, text; char also code).
+- ``idf_jaccard`` / ``idf_containment``: shared words weighted by inverse document
+  frequency, over the union and over the smaller side, a BM25-like overlap (name, text).
+- ``contains``: one separator-free code contains the other (code).
+- ``code_*`` and ``num_*``: model numbers and quantities found in the value (see
+  :mod:`joinless.engine.text`): shared count, Jaccard, conflict (both sides have some,
+  none shared), all equal, and how many sides have none (name, text, code).
+- ``rel_diff`` (number): ``|a - b| / max(|a|, |b|)``.
+- ``days`` and ``same_year`` (date).
+
+Across fields, the same text comparisons run once more over all string fields joined
+(``all_*``), which is where a model number written in the title on one side and in the
+description on the other is caught.
+"""
+
+from __future__ import annotations
+
+import zlib
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+import numpy as np
+import scipy.sparse as sp
+from rapidfuzz import fuzz
+from rapidfuzz.distance import JaroWinkler
+from rapidfuzz.process import cpdist
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+from joinless.engine.schema import STRING_KINDS, FieldSpec, Schema
+from joinless.engine.text import (
+    extract_codes,
+    extract_numbers,
+    is_missing,
+    normalize,
+    parse_date,
+    parse_number,
+)
+
+Record = Mapping[str, object]
+Array = np.ndarray[Any, Any]
+Column = list[tuple[str, Array]]
+
+_HASH_BITS = 24
+_FUZZY_CHARS = 300
+_CHAR_FEATURES = 200_000
+_WORD_PATTERN = r"(?u)\b\w+\b"
+
+
+def _key(text: str) -> int:
+    return zlib.crc32(text.encode()) & ((1 << _HASH_BITS) - 1)
+
+
+def set_matrix(sets: Sequence[frozenset[str]]) -> sp.csr_matrix:
+    """Binary rows over a hashed vocabulary, so unseen values still meet each other."""
+    indptr = np.zeros(len(sets) + 1, dtype=np.int64)
+    columns: list[int] = []
+    for i, values in enumerate(sets):
+        columns.extend(sorted({_key(v) for v in values}))
+        indptr[i + 1] = len(columns)
+    data = np.ones(len(columns), dtype=np.float32)
+    return sp.csr_matrix(
+        (data, np.asarray(columns, dtype=np.int64), indptr),
+        shape=(len(sets), 1 << _HASH_BITS),
+    )
+
+
+def _rowdot(a: sp.csr_matrix, b: sp.csr_matrix, li: Array, ri: Array) -> Array:
+    return np.asarray(a[li].multiply(b[ri]).sum(axis=1), dtype=np.float64).ravel()
+
+
+def _with_missing(values: Array, missing: Array) -> Array:
+    out = values.astype(np.float64)
+    out[missing] = np.nan
+    return out
+
+
+def _set_features(
+    prefix: str,
+    a: sp.csr_matrix,
+    b: sp.csr_matrix,
+    li: Array,
+    ri: Array,
+    missing: Array,
+) -> Column:
+    shared = _rowdot(a, b, li, ri)
+    na = a.getnnz(axis=1)[li].astype(np.float64)
+    nb = b.getnnz(axis=1)[ri].astype(np.float64)
+    union = na + nb - shared
+    with np.errstate(invalid="ignore", divide="ignore"):
+        jaccard = np.where(union > 0, shared / union, np.nan)
+    both = (na > 0) & (nb > 0)
+    return [
+        (f"{prefix}_shared", _with_missing(shared, missing)),
+        (f"{prefix}_jaccard", _with_missing(jaccard, missing)),
+        (f"{prefix}_conflict", _with_missing(both & (shared == 0), missing)),
+        (
+            f"{prefix}_equal",
+            _with_missing(both & (shared == na) & (shared == nb), missing),
+        ),
+        (
+            f"{prefix}_empty",
+            _with_missing((na == 0).astype(float) + (nb == 0), missing),
+        ),
+    ]
+
+
+def _paired(
+    scorer: Callable[..., float], a: Array, b: Array, li: Array, ri: Array
+) -> Array:
+    scores = cpdist(
+        list(a[li]), list(b[ri]), scorer=scorer, dtype=np.float32, workers=-1
+    )
+    return np.asarray(scores, dtype=np.float64)
+
+
+@dataclass
+class _StringSide:
+    full: list[str]
+    code_sets: list[frozenset[str]]
+    text: Array
+    missing: Array
+    keys: Array
+    tokens: sp.csr_matrix
+    codes: sp.csr_matrix
+    numbers: sp.csr_matrix
+    word: sp.csr_matrix | None
+    char: sp.csr_matrix | None
+
+
+class _Strings:
+    """The comparisons for one string-valued field (or for all of them joined)."""
+
+    def __init__(self, label: str, kind: str) -> None:
+        self.label = label
+        self.kind = kind
+        self.word: TfidfVectorizer | None = None
+        self.char: TfidfVectorizer | None = None
+
+    def _normal(self, value: str) -> str:
+        text = normalize(value)
+        return text.replace(" ", "").replace(".", "") if self.kind == "code" else text
+
+    def fit(self, raw: Sequence[str]) -> None:
+        texts = [self._normal(v) for v in raw]
+        if not any(texts):
+            return
+        if self.kind in ("name", "text"):
+            self.word = TfidfVectorizer(
+                token_pattern=_WORD_PATTERN, sublinear_tf=True, dtype=np.float32
+            ).fit(texts)
+        if self.kind in ("name", "text", "code"):
+            analyzer, ngrams = (
+                ("char", (2, 4)) if self.kind == "code" else ("char_wb", (3, 5))
+            )
+            self.char = TfidfVectorizer(
+                analyzer=analyzer,
+                ngram_range=ngrams,
+                sublinear_tf=True,
+                max_features=_CHAR_FEATURES,
+                dtype=np.float32,
+            ).fit(texts)
+
+    def prepare(self, raw: Sequence[str | None]) -> _StringSide:
+        missing = np.array([v is None for v in raw], dtype=bool)
+        originals = [v or "" for v in raw]
+        texts = [self._normal(v) for v in originals]
+        scanned = [(extract_codes(v), extract_numbers(v)) for v in originals]
+        return _StringSide(
+            full=texts,
+            code_sets=[c for c, _ in scanned],
+            text=np.array([t[:_FUZZY_CHARS] for t in texts], dtype=object),
+            missing=missing,
+            keys=np.array([_key(t) for t in texts], dtype=np.int64),
+            tokens=set_matrix([frozenset(t.split()) for t in texts]),
+            codes=set_matrix([c for c, _ in scanned]),
+            numbers=set_matrix([n for _, n in scanned]),
+            word=None if self.word is None else self.word.transform(texts).tocsr(),
+            char=None if self.char is None else self.char.transform(texts).tocsr(),
+        )
+
+    def compute(self, a: _StringSide, b: _StringSide, li: Array, ri: Array) -> Column:
+        missing = a.missing[li] | b.missing[ri]
+        kind = self.kind
+        out: Column = [
+            ("missing_left", a.missing[li].astype(np.float64)),
+            ("missing_right", b.missing[ri].astype(np.float64)),
+            ("exact", _with_missing(a.keys[li] == b.keys[ri], missing)),
+        ]
+        if kind in ("name", "code", "categorical"):
+            jw = _paired(JaroWinkler.normalized_similarity, a.text, b.text, li, ri)
+            out.append(("jw", _with_missing(jw, missing)))
+        if kind in ("name", "text"):
+            ts = _paired(fuzz.token_set_ratio, a.text, b.text, li, ri) / 100.0
+            out.append(("token_set", _with_missing(ts, missing)))
+            out += _set_features("token", a.tokens, b.tokens, li, ri, missing)[1:2]
+        if kind == "code":
+            contains = [
+                bool(x) and bool(y) and (x in y or y in x)
+                for x, y in zip(a.text[li], b.text[ri], strict=True)
+            ]
+            out.append(
+                ("contains", _with_missing(np.array(contains, dtype=bool), missing))
+            )
+        if self.word is not None and a.word is not None and b.word is not None:
+            out.append(
+                ("tfidf_word", _with_missing(_rowdot(a.word, b.word, li, ri), missing))
+            )
+            out += self._idf_overlap(a.word, b.word, li, ri, missing)
+        if self.char is not None and a.char is not None and b.char is not None:
+            out.append(
+                ("tfidf_char", _with_missing(_rowdot(a.char, b.char, li, ri), missing))
+            )
+        if kind in ("name", "text", "code"):
+            out += _set_features("code", a.codes, b.codes, li, ri, missing)
+            out += _set_features("num", a.numbers, b.numbers, li, ri, missing)
+        return [(f"{self.label}__{name}", values) for name, values in out]
+
+    def _idf_overlap(
+        self, a: sp.csr_matrix, b: sp.csr_matrix, li: Array, ri: Array, missing: Array
+    ) -> Column:
+        assert self.word is not None
+        idf = np.asarray(self.word.idf_, dtype=np.float32)
+        a_bin = a.copy()
+        a_bin.data[:] = 1.0
+        b_idf = b.copy()
+        b_idf.data = idf[b_idf.indices]
+        a_idf = a.copy()
+        a_idf.data = idf[a_idf.indices]
+        shared = _rowdot(a_bin, b_idf, li, ri)
+        ta = np.asarray(a_idf.sum(axis=1)).ravel()[li]
+        tb = np.asarray(b_idf.sum(axis=1)).ravel()[ri]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            jaccard = shared / (ta + tb - shared)
+            containment = shared / np.minimum(ta, tb)
+        return [
+            ("idf_jaccard", _with_missing(jaccard, missing)),
+            ("idf_containment", _with_missing(containment, missing)),
+        ]
+
+
+@dataclass
+class _NumberSide:
+    values: Array
+    years: Array
+
+
+class _Scalars:
+    """Numbers and dates: a value per record, compared by difference."""
+
+    def __init__(self, label: str, kind: str) -> None:
+        self.label = label
+        self.kind = kind
+
+    def prepare(self, raw: Sequence[object]) -> _NumberSide:
+        parse = parse_number if self.kind == "number" else parse_date
+        parsed = [None if is_missing(v) else parse(v) for v in raw]
+        values = np.array(
+            [np.nan if v is None else v for v in parsed], dtype=np.float64
+        )
+        years = np.array(
+            [np.nan if v is None else date.fromordinal(int(v)).year for v in parsed]
+            if self.kind == "date"
+            else values,
+            dtype=np.float64,
+        )
+        return _NumberSide(values, years)
+
+    def compute(self, a: _NumberSide, b: _NumberSide, li: Array, ri: Array) -> Column:
+        x, y = a.values[li], b.values[ri]
+        missing = np.isnan(x) | np.isnan(y)
+        diff = np.abs(x - y)
+        out: Column = [
+            ("missing_left", np.isnan(x).astype(np.float64)),
+            ("missing_right", np.isnan(y).astype(np.float64)),
+            ("exact", _with_missing(diff == 0, missing)),
+        ]
+        if self.kind == "number":
+            scale = np.maximum(np.maximum(np.abs(x), np.abs(y)), 1e-12)
+            out.append(("rel_diff", diff / scale))
+        else:
+            out.append(("days", diff))
+            out.append(
+                ("same_year", _with_missing(a.years[li] == b.years[ri], missing))
+            )
+        return [(f"{self.label}__{name}", values) for name, values in out]
+
+
+@dataclass
+class Prepared:
+    """One table, prepared once, ready to be compared with any other prepared table."""
+
+    sides: list[Any]
+    combined: _StringSide
+
+
+def _value(record: Record, key: str) -> object:
+    value = record.get(key)
+    return None if is_missing(value) else value
+
+
+class FeatureSpace:
+    """Fitted comparison features for a :class:`Schema`."""
+
+    def __init__(self, schema: Schema) -> None:
+        self.schema = schema
+        self.comparators: list[_Strings | _Scalars] = [
+            _Strings(f.name, f.kind)
+            if f.kind in STRING_KINDS
+            else _Scalars(f.name, f.kind)
+            for f in schema.fields
+        ]
+        self.combined = _Strings("all", "text")
+        self.names: list[str] = []
+
+    def _strings(
+        self, records: Sequence[Record], spec: FieldSpec, side: str
+    ) -> list[str | None]:
+        key = spec.left if side == "left" else spec.right
+        values = [_value(r, key) for r in records]
+        return [None if v is None else str(v) for v in values]
+
+    def _joined(self, records: Sequence[Record], side: str) -> list[str | None]:
+        columns = [
+            self._strings(records, spec, side)
+            for spec in self.schema.fields
+            if spec.kind in STRING_KINDS
+        ]
+        joined = [" ".join(v for v in row if v) for row in zip(*columns, strict=True)]
+        return [j or None for j in joined] if columns else [None] * len(records)
+
+    def fit(self, left: Sequence[Record], right: Sequence[Record]) -> FeatureSpace:
+        for spec, comparator in zip(self.schema.fields, self.comparators, strict=True):
+            if isinstance(comparator, _Strings):
+                values = self._strings(left, spec, "left") + self._strings(
+                    right, spec, "right"
+                )
+                comparator.fit([v for v in values if v is not None])
+        joined = self._joined(left, "left") + self._joined(right, "right")
+        self.combined.fit([v for v in joined if v is not None])
+        probe = self.prepare(left[:1], "left")
+        self.names = [
+            name for name, _ in self._columns(probe, probe, np.zeros(1, dtype=np.int64))
+        ]
+        return self
+
+    def prepare(self, records: Sequence[Record], side: str) -> Prepared:
+        """Everything about ``records`` that does not depend on what they meet."""
+        sides: list[Any] = []
+        for spec, comparator in zip(self.schema.fields, self.comparators, strict=True):
+            if isinstance(comparator, _Strings):
+                sides.append(comparator.prepare(self._strings(records, spec, side)))
+            else:
+                key = spec.left if side == "left" else spec.right
+                sides.append(comparator.prepare([_value(r, key) for r in records]))
+        return Prepared(sides, self.combined.prepare(self._joined(records, side)))
+
+    def _columns(
+        self, a: Prepared, b: Prepared, li: Array, ri: Array | None = None
+    ) -> Column:
+        ri = li if ri is None else ri
+        out: Column = []
+        for comparator, sa, sb in zip(self.comparators, a.sides, b.sides, strict=True):
+            out += comparator.compute(sa, sb, li, ri)
+        out += self.combined.compute(a.combined, b.combined, li, ri)
+        return out
+
+    def compute(self, a: Prepared, b: Prepared, li: Array, ri: Array) -> Array:
+        """Feature matrix, one row per pair ``(a[li[k]], b[ri[k]])``."""
+        return np.column_stack([values for _, values in self._columns(a, b, li, ri)])

@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: MIT
+"""What the pair features say about two records."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from joinless.engine import FieldSpec, Schema
+from joinless.engine.features import FeatureSpace
+
+
+def _features(
+    schema: Schema, left: list[dict[str, object]], right: list[dict[str, object]]
+) -> list[dict[str, float]]:
+    space = FeatureSpace(schema).fit(left, right)
+    a, b = space.prepare(left, "left"), space.prepare(right, "right")
+    li = np.repeat(np.arange(len(left)), len(right))
+    ri = np.tile(np.arange(len(right)), len(left))
+    matrix = space.compute(a, b, li, ri)
+    assert matrix.shape == (len(li), len(space.names))
+    return [dict(zip(space.names, row.tolist(), strict=True)) for row in matrix]
+
+
+TITLE = Schema([FieldSpec("title", kind="name")])
+
+
+def test_a_shared_model_number_is_seen_and_a_different_one_is_a_conflict() -> None:
+    same, other = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin AB-123 camera"}],
+        [
+            {"id": 2, "title": "VAROKIN camera AB123"},
+            {"id": 3, "title": "Varokin AB-124 camera"},
+        ],
+    )
+    assert same["title__code_shared"] >= 1
+    assert same["title__code_conflict"] == 0
+    assert other["title__code_shared"] == 0
+    assert other["title__code_conflict"] == 1
+
+
+def test_a_model_number_moved_to_another_field_still_meets_across_fields() -> None:
+    schema = Schema([FieldSpec("title"), FieldSpec("description", kind="text")])
+    (row,) = _features(
+        schema,
+        [{"id": 1, "title": "Quilmet router XR500", "description": None}],
+        [{"id": 2, "title": "Quilmet router", "description": "the XR-500 router"}],
+    )
+    assert row["title__code_empty"] == 1
+    assert row["all__code_equal"] == 1
+
+
+def test_identical_values_score_as_identical_on_every_similarity() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Ostrelo drive"}],
+        [{"id": 2, "title": "ostrelo DRIVE"}],
+    )
+    for name in (
+        "exact",
+        "jw",
+        "token_set",
+        "token_jaccard",
+        "tfidf_word",
+        "tfidf_char",
+    ):
+        assert math.isclose(row[f"title__{name}"], 1.0, rel_tol=1e-5), name
+    assert math.isclose(row["title__idf_jaccard"], 1.0, rel_tol=1e-5)
+
+
+def test_a_missing_value_is_flagged_and_leaves_its_similarities_unknown() -> None:
+    (row,) = _features(
+        TITLE, [{"id": 1, "title": "Ostrelo drive"}], [{"id": 2, "title": "  "}]
+    )
+    assert row["title__missing_left"] == 0
+    assert row["title__missing_right"] == 1
+    assert math.isnan(row["title__jw"])
+    assert math.isnan(row["title__code_conflict"])
+
+
+def test_numbers_compare_by_relative_difference_and_dates_by_days() -> None:
+    schema = Schema([FieldSpec("price", kind="number"), FieldSpec("day", kind="date")])
+    (row,) = _features(
+        schema,
+        [{"id": 1, "price": "$100", "day": "2020-01-01"}],
+        [{"id": 2, "price": 90, "day": "2020-01-11"}],
+    )
+    assert math.isclose(row["price__rel_diff"], 0.1)
+    assert row["day__days"] == 10
+    assert row["day__same_year"] == 1
+    assert math.isnan(row["all__exact"])
+
+
+def test_unreadable_numbers_are_missing_rather_than_errors() -> None:
+    schema = Schema([FieldSpec("price", kind="number")])
+    (row,) = _features(schema, [{"id": 1, "price": "call us"}], [{"id": 2, "price": 5}])
+    assert row["price__missing_left"] == 1
+    assert math.isnan(row["price__rel_diff"])
+
+
+def test_codes_compare_without_their_separators_and_by_containment() -> None:
+    schema = Schema([FieldSpec("sku", kind="code")])
+    exact, contained = _features(
+        schema,
+        [{"id": 1, "sku": "AB-123"}],
+        [{"id": 2, "sku": "ab123"}, {"id": 3, "sku": "AB123/B"}],
+    )
+    assert exact["sku__exact"] == 1
+    assert contained["sku__exact"] == 0
+    assert contained["sku__contains"] == 1
+
+
+def test_a_categorical_field_compares_by_equality() -> None:
+    schema = Schema([FieldSpec("category", kind="categorical")])
+    same, other = _features(
+        schema,
+        [{"id": 1, "category": "Camera"}],
+        [{"id": 2, "category": "camera"}, {"id": 3, "category": "router"}],
+    )
+    assert (same["category__exact"], other["category__exact"]) == (1, 0)
+
+
+def test_a_field_never_present_in_fitting_still_yields_its_features() -> None:
+    schema = Schema([FieldSpec("title"), FieldSpec("note", kind="text")])
+    (row,) = _features(
+        schema, [{"id": 1, "title": "a b"}], [{"id": 2, "title": "a c", "note": None}]
+    )
+    assert row["note__missing_left"] == row["note__missing_right"] == 1
+    assert "note__tfidf_word" not in row

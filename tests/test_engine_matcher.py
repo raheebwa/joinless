@@ -1,0 +1,263 @@
+# SPDX-License-Identifier: MIT
+"""The matcher end to end: fit on labelled pairs, score, link, save and load."""
+
+from __future__ import annotations
+
+import copy
+import math
+from collections import Counter
+from pathlib import Path
+
+import pytest
+from _engine_catalogue import Catalogue, build_catalogue
+
+from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
+from joinless.engine.blocking import blocking_recall
+
+
+@pytest.fixture(scope="module")
+def catalogue() -> Catalogue:
+    return build_catalogue(n_families=60)
+
+
+@pytest.fixture(scope="module")
+def fitted(catalogue: Catalogue) -> Matcher:
+    schema = Schema.infer(catalogue.left, catalogue.right)
+    matcher = Matcher(schema, target_precision=0.95)
+    matcher.fit(catalogue.left, catalogue.right, catalogue.train, catalogue.valid)
+    return matcher
+
+
+def _f1(scored: list[ScoredPair], pairs: list[tuple[str, str, int]]) -> float:
+    truth = {(lid, rid) for lid, rid, label in pairs if label}
+    predicted = {(s.left_id, s.right_id) for s in scored if s.forced_label}
+    tp = len(truth & predicted)
+    return 2 * tp / (len(truth) + len(predicted))
+
+
+def test_a_fitted_matcher_separates_held_out_products_from_their_siblings(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    scored = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    assert _f1(scored, catalogue.test) >= 0.9
+
+
+def test_every_scored_pair_carries_a_calibrated_probability_and_a_reason(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    scored = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    assert [(s.left_id, s.right_id) for s in scored] == [
+        (lid, rid) for lid, rid, _ in catalogue.test
+    ]
+    for s in scored:
+        assert 0.0 <= s.probability <= 1.0
+        assert s.decision in set(Decision)
+        assert s.reason
+        assert s.forced_label == (s.probability >= fitted.thresholds.forced)
+
+
+def test_answered_matches_on_validation_reach_the_target_precision(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    scored = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.valid)
+    labels: dict[tuple[object, object], int] = {
+        (lid, rid): label for lid, rid, label in catalogue.valid
+    }
+    answered = [
+        labels[s.left_id, s.right_id] for s in scored if s.decision is Decision.MATCH
+    ]
+    assert answered
+    assert sum(answered) / len(answered) >= 0.95
+
+
+def test_a_conflicting_model_number_lowers_the_probability_of_a_match(
+    fitted: Matcher,
+) -> None:
+    left = [{"id": "a", "title": "Varokin AB-123 compact camera 500GB", "price": 99}]
+    right = [
+        {"id": "same", "title": "VAROKIN Camera AB 123 500 GB", "price": "$99"},
+        {"id": "other", "title": "VAROKIN Camera AB 124 500 GB", "price": "$99"},
+    ]
+    same, other = fitted.score_pairs(left, right, [("a", "same"), ("a", "other")])
+    assert same.probability > other.probability
+
+
+def test_records_with_missing_and_absent_fields_are_scored_not_refused(
+    fitted: Matcher,
+) -> None:
+    left = [{"id": 1, "title": "Varokin AB-123 camera"}]
+    right = [{"id": 2, "title": None, "price": "unknown", "sku": float("nan")}]
+    (scored,) = fitted.score_pairs(left, right, [(1, 2)])
+    assert math.isfinite(scored.probability)
+    assert scored.left_id == 1
+
+
+def test_linking_finds_most_true_matches_and_never_links_a_record_twice(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    links = fitted.link(catalogue.left, catalogue.right, one_to_one=True)
+    matched = [s for s in links if s.decision is Decision.MATCH]
+    left_counts = Counter(s.left_id for s in matched)
+    right_counts = Counter(s.right_id for s in matched)
+    assert max(left_counts.values()) == 1
+    assert max(right_counts.values()) == 1
+    found = {(s.left_id, s.right_id) for s in matched} & set(catalogue.matches)
+    assert len(found) >= 0.8 * len(catalogue.matches)
+
+
+def test_pairs_dropped_by_the_one_to_one_rule_become_non_matches_with_a_reason(
+    fitted: Matcher,
+) -> None:
+    left = [{"id": "a", "title": "Varokin AB-123 compact camera 500GB"}]
+    right = [
+        {"id": "r1", "title": "VAROKIN Camera AB 123 500 GB"},
+        {"id": "r2", "title": "Varokin AB-123 compact camera 500GB"},
+    ]
+    links = fitted.link(left, right, one_to_one=True)
+    dropped = [s for s in links if s.reason.startswith("one-to-one")]
+    kept = [s for s in links if s.decision is not Decision.NON_MATCH]
+    assert len(kept) == 1
+    assert len(dropped) == 1
+    assert dropped[0].decision is Decision.NON_MATCH
+    assert kept[0].probability >= dropped[0].probability
+
+
+def test_without_the_one_to_one_rule_a_record_may_link_to_several(
+    fitted: Matcher,
+) -> None:
+    left = [{"id": "a", "title": "Varokin AB-123 compact camera 500GB"}]
+    right = [
+        {"id": "r1", "title": "Varokin AB-123 compact camera 500GB"},
+        {"id": "r2", "title": "Varokin AB-123 compact camera 500GB"},
+    ]
+    links = fitted.link(left, right, one_to_one=False)
+    assert len([s for s in links if s.decision is Decision.MATCH]) == 2
+
+
+def test_large_conflict_groups_are_resolved_greedily_with_the_same_guarantee(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    exact = fitted.link(catalogue.left, catalogue.right, one_to_one=True)
+    small = copy.copy(fitted)
+    small.max_assignment_size = 1
+    greedy = small.link(catalogue.left, catalogue.right, one_to_one=True)
+    for links in (exact, greedy):
+        matched = [s for s in links if s.decision is not Decision.NON_MATCH]
+        assert len({s.left_id for s in matched}) == len(matched)
+        assert len({s.right_id for s in matched}) == len(matched)
+
+
+def test_the_candidates_cover_the_true_matches(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    candidates = fitted.candidates(catalogue.left, catalogue.right)
+    assert blocking_recall(candidates, catalogue.matches) >= 0.95
+
+
+def test_a_saved_matcher_loads_back_and_scores_identically(
+    tmp_path: Path, catalogue: Catalogue, fitted: Matcher
+) -> None:
+    path = tmp_path / "model.joinless"
+    fitted.save(path)
+    loaded = Matcher.load(path)
+    before = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    after = loaded.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    assert before == after
+
+
+def test_a_file_that_is_not_a_saved_matcher_is_refused(tmp_path: Path) -> None:
+    import pickle
+
+    path = tmp_path / "other.pkl"
+    path.write_bytes(pickle.dumps({"something": "else"}))
+    with pytest.raises(ValueError, match="not a saved"):
+        Matcher.load(path)
+
+
+def test_an_unfitted_matcher_refuses_to_score() -> None:
+    matcher = Matcher(Schema([FieldSpec("title")]))
+    with pytest.raises(RuntimeError, match="fit"):
+        matcher.score_pairs([{"id": 1}], [{"id": 2}], [(1, 2)])
+    with pytest.raises(RuntimeError, match="fit"):
+        matcher.save("unused")
+
+
+def test_fitting_needs_both_labels_in_training_and_validation(
+    catalogue: Catalogue,
+) -> None:
+    matcher = Matcher(Schema.infer(catalogue.left, catalogue.right))
+    positives = [p for p in catalogue.train if p[2]]
+    with pytest.raises(ValueError, match="both"):
+        matcher.fit(catalogue.left, catalogue.right, positives, catalogue.valid)
+    with pytest.raises(ValueError, match="both"):
+        matcher.fit(catalogue.left, catalogue.right, catalogue.train, positives)
+
+
+def test_a_pair_naming_an_unknown_record_is_refused(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    with pytest.raises(ValueError, match="unknown"):
+        fitted.score_pairs(catalogue.left, catalogue.right, [("L0", "nope")])
+
+
+def test_records_must_carry_unique_ids(fitted: Matcher) -> None:
+    with pytest.raises(ValueError, match="duplicate"):
+        fitted.score_pairs([{"id": 1}, {"id": 1}], [{"id": 2}], [(1, 2)])
+    with pytest.raises(ValueError, match="id"):
+        fitted.score_pairs([{"title": "x"}], [{"id": 2}], [])
+
+
+def test_scoring_no_pairs_gives_no_results(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    assert fitted.score_pairs(catalogue.left, catalogue.right, []) == []
+
+
+def test_linking_against_an_empty_table_links_nothing(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    assert fitted.link(catalogue.left, []) == []
+
+
+def test_records_with_nothing_in_common_produce_no_links(fitted: Matcher) -> None:
+    left = [{"id": "a", "title": "Varokin camera"}]
+    right = [{"id": "b", "title": "Quilmet router"}]
+    assert fitted.link(left, right) == []
+
+
+def test_differently_named_fields_are_compared_through_an_explicit_mapping() -> None:
+    cat = build_catalogue(n_families=30, seed=3)
+    left = [{"id": r["id"], "name": r["title"], "cost": r["price"]} for r in cat.left]
+    right = [
+        {"id": r["id"], "label": r["title"], "amount": r["price"]} for r in cat.right
+    ]
+    schema = Schema(
+        [
+            FieldSpec("title", kind="name", left="name", right="label"),
+            FieldSpec("price", kind="number", left="cost", right="amount"),
+        ]
+    )
+    matcher = Matcher(schema).fit(left, right, cat.train, cat.valid)
+    scored = matcher.score_pairs(left, right, cat.test)
+    assert _f1(scored, cat.test) >= 0.8
+
+
+def test_dates_categories_and_codes_take_part_in_matching() -> None:
+    cat = build_catalogue(n_families=30, seed=5)
+    for side in (cat.left, cat.right):
+        for n, r in enumerate(side):
+            r["released"] = (
+                f"2020-01-{1 + int(str(r['id'])[1:]) % 28:02d}" if n % 5 else None
+            )
+    schema = Schema(
+        [
+            FieldSpec("title", kind="name"),
+            FieldSpec("sku", kind="code"),
+            FieldSpec("category", kind="categorical"),
+            FieldSpec("released", kind="date"),
+            FieldSpec("never_present", kind="text"),
+        ]
+    )
+    matcher = Matcher(schema).fit(cat.left, cat.right, cat.train, cat.valid)
+    scored = matcher.score_pairs(cat.left, cat.right, cat.test)
+    assert _f1(scored, cat.test) >= 0.8

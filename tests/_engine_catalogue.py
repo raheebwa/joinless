@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: MIT
+"""A small invented product catalogue for the engine's tests (ADR-0004: synthetic only).
+
+Products come in families that share a brand, a noun and a capacity and differ only in
+their model number, because that is the shape of the hard negatives in real product
+matching: two listings that read almost the same and are different products. Each
+product is listed once on the left and once on the right, the right copy reworded,
+re-separated and partly missing fields, so a matcher has to read model numbers to tell
+siblings apart.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+BRANDS = ("Varokin", "Quilmet", "Ostrelo", "Bentiqa", "Marvexo", "Zundrel")
+NOUNS = ("camera", "router", "headphones", "drive", "monitor", "keyboard")
+ADJECTIVES = ("compact", "wireless", "portable", "silver", "rugged", "slim", "quiet")
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    left: list[dict[str, object]]
+    right: list[dict[str, object]]
+    train: list[tuple[str, str, int]]
+    valid: list[tuple[str, str, int]]
+    test: list[tuple[str, str, int]]
+    matches: list[tuple[str, str]]
+
+
+def build_catalogue(
+    n_families: int = 40, family_size: int = 3, seed: int = 7
+) -> Catalogue:
+    rng = random.Random(seed)
+    left: list[dict[str, object]] = []
+    right: list[dict[str, object]] = []
+    families: list[list[int]] = []
+    for f in range(n_families):
+        brand = rng.choice(BRANDS)
+        noun = rng.choice(NOUNS)
+        prefix = "".join(rng.choice("ABCDEFGHKMNPRSTX") for _ in range(2))
+        capacity = rng.choice((128, 256, 500, 1000))
+        members = []
+        used: set[int] = set()
+        for _ in range(family_size):
+            digits = rng.randrange(100, 999)
+            while digits in used:
+                digits = rng.randrange(100, 999)
+            used.add(digits)
+            i = len(left)
+            members.append(i)
+            code = f"{prefix}-{digits}"
+            adjective = rng.choice(ADJECTIVES)
+            price = round(rng.uniform(20, 900), 2)
+            left.append(
+                {
+                    "id": f"L{i}",
+                    "title": f"{brand} {code} {adjective} {noun} {capacity}GB",
+                    "description": (
+                        f"The {brand} {noun} {code} is a {adjective} {noun} with "
+                        f"{capacity} GB of storage, family {f} edition, ideal for home "
+                        "and office use with a two year warranty"
+                    ),
+                    "price": price,
+                    "sku": f"{prefix}{digits}",
+                    "category": noun,
+                }
+            )
+            capacity_text = (
+                f"{capacity / 1000:g} TB" if capacity >= 1000 else f"{capacity} GB"
+            )
+            right.append(
+                {
+                    "id": f"R{i}",
+                    "title": (
+                        f"{brand.upper()} {noun.title()} {code.replace('-', ' ')} "
+                        f"{capacity_text}"
+                    ),
+                    "description": None
+                    if rng.random() < 0.3
+                    else f"{adjective} {noun} by {brand}, model {code}, {capacity_text}",
+                    "price": f"${price * rng.uniform(0.95, 1.05):.2f}",
+                    "sku": "" if rng.random() < 0.2 else f"{prefix}-{digits}",
+                    "category": noun,
+                }
+            )
+        families.append(members)
+
+    labelled: list[tuple[str, str, int]] = []
+    for members in families:
+        for i in members:
+            labelled.append((f"L{i}", f"R{i}", 1))
+            for j in members:
+                if j != i:
+                    labelled.append((f"L{i}", f"R{j}", 0))
+            other = rng.randrange(len(left))
+            if other not in members:
+                labelled.append((f"L{i}", f"R{other}", 0))
+    order = list(range(len(families)))
+    rng.shuffle(order)
+    third = len(order) // 3
+    split: dict[int, str] = {}
+    for rank, family in enumerate(order):
+        split[family] = (
+            "train" if rank < third else "valid" if rank < 2 * third else "test"
+        )
+    family_of = {i: f for f, members in enumerate(families) for i in members}
+    buckets: dict[str, list[tuple[str, str, int]]] = {
+        "train": [],
+        "valid": [],
+        "test": [],
+    }
+    for pair in labelled:
+        buckets[split[family_of[int(pair[0][1:])]]].append(pair)
+    return Catalogue(
+        left=left,
+        right=right,
+        train=buckets["train"],
+        valid=buckets["valid"],
+        test=buckets["test"],
+        matches=[(f"L{i}", f"R{i}") for i in range(len(left))],
+    )
