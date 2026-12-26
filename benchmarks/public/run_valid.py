@@ -17,7 +17,8 @@ Smoke run, not a published measurement. For each benchmark:
 
 Test files are not read, and nothing here touches held-out labels.
 
-    python benchmarks/public/run_valid.py [--data /root/jl-data] [--out results.json]
+    OMP_NUM_THREADS=1 python benchmarks/public/run_valid.py [--data /root/jl-data] \
+        [--out results.json] [--only abt-buy ...] [--seeds 0 1 2] [--no-blocking]
 """
 
 from __future__ import annotations
@@ -155,12 +156,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--only", nargs="*", default=list(BENCHMARKS))
     parser.add_argument("--no-blocking", action="store_true")
+    parser.add_argument("--seeds", nargs="*", type=int, default=[0])
     args = parser.parse_args(argv)
     results = []
     for name in args.only:
-        result = run(args.data / name, blocking=not args.no_blocking)
-        print(json.dumps(result), flush=True)
-        results.append(result)
+        for seed in args.seeds:
+            result = run(args.data / name, seed=seed, blocking=not args.no_blocking)
+            result["seed"] = seed
+            print(json.dumps(result), flush=True)
+            results.append(result)
     if args.out:
         record = {
             "python": sys.version.split()[0],
