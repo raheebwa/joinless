@@ -16,11 +16,20 @@ built from the public lists themselves:
   that equals a listed name after normalisation is dropped. Real customer names are
   mostly far less like the list, so the review rates measured here are pessimistic.
 
-Positives are also reported in two strata, fixed by the case and not by the screener:
-a **spelling variant** is an alias whose letters (tokens sorted and joined) have an Indel
-similarity of at least 0.6 to one of the entry's remaining names; any other alias is a
-**different name** (a former name, a translation, a nickname), which no name comparison
-can be expected to find.
+Positives are also reported in three strata, fixed by the case and not by the
+screener (:func:`same_name_spelled_differently`):
+
+- a **spelling variant** is an alias every word of which, or of the entry's remaining
+  name it is compared with, whichever has fewer words, has a counterpart in the other:
+  a word whose letters have an Indel similarity of at least 0.5 to it, or its initial.
+  Words the shorter name lacks are allowed (a middle name left out).
+- **partly different**: not a spelling variant, but the letters of the whole names
+  (tokens sorted and joined) have an Indel similarity of at least 0.6. Mostly a word
+  replaced: a changed surname, another first name, a different company word. This was
+  counted as a spelling variant in the first run record; ``similar_letters`` keeps that
+  criterion so the two can be compared.
+- **different name** (a former name, a translation, a nickname): neither, which no
+  name comparison can be expected to find.
 
 Entries are split into a **development** and a **test** half by a hash of their id.
 Thresholds are chosen on development cases only and reported on test cases.
@@ -48,6 +57,8 @@ from joinless.engine.sanctions.watchlist import Entry
 
 REVIEW_RATES = (0.005, 0.01, 0.02, 0.05, 0.10)
 VARIANT_SIMILARITY = 0.6
+WORD_SIMILARITY = 0.5
+STRATA = ("spelling-variant", "partly-different", "different-name")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +70,13 @@ class Case:
     truth: str | None
     split: str
     family: str
-    variant: bool = False
+    stratum: str = ""
+    similar_letters: bool = False
+
+    @property
+    def variant(self) -> bool:
+        """Whether the held-out alias is a spelling variant (see the module doc)."""
+        return self.stratum == STRATA[0]
 
 
 def split_of(entry_id: str) -> str:
@@ -70,6 +87,38 @@ def split_of(entry_id: str) -> str:
 
 def _key(tokens: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(tokens))
+
+
+def _words_alike(a: str, b: str) -> float:
+    if len(a) == 1 or len(b) == 1:
+        return 1.0 if a[0] == b[0] else 0.0
+    return Indel.normalized_similarity(a, b)
+
+
+def same_name_spelled_differently(a: Sequence[str], b: Sequence[str]) -> bool:
+    """Whether every word of the shorter of two token sequences has a counterpart
+    in the other: a distinct word with letters at least ``WORD_SIMILARITY`` alike,
+    or its initial. Pairs are taken best first."""
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    if not short:
+        return False
+    cells = sorted(
+        (
+            (_words_alike(s, t), i, j)
+            for i, s in enumerate(short)
+            for j, t in enumerate(long)
+        ),
+        reverse=True,
+    )
+    used_s: set[int] = set()
+    used_l: set[int] = set()
+    for score, i, j in cells:
+        if score < WORD_SIMILARITY:
+            break
+        if i not in used_s and j not in used_l:
+            used_s.add(i)
+            used_l.add(j)
+    return len(used_s) == len(short)
 
 
 def build_cases(
@@ -95,11 +144,15 @@ def build_cases(
         remaining = tuple(a for j, a in enumerate(entry.names[1:], 1) if j != held)
         reduced.append(replace(entry, aliases=remaining))
         letters = "".join(keys[held])
-        variant = any(
+        others = [k for j, k in enumerate(keys) if j != held and k]
+        similar = any(
             Indel.normalized_similarity(letters, "".join(k)) >= VARIANT_SIMILARITY
-            for j, k in enumerate(keys)
-            if j != held and k
+            for k in others
         )
+        if any(same_name_spelled_differently(keys[held], k) for k in others):
+            stratum = STRATA[0]
+        else:
+            stratum = STRATA[1] if similar else STRATA[2]
         cases.append(
             Case(
                 alias,
@@ -107,7 +160,8 @@ def build_cases(
                 entry.id,
                 split_of(entry.id),
                 f"alias:{entry.kind}",
-                variant,
+                stratum,
+                similar,
             )
         )
     cases.extend(_negatives(entries, listed, rng))
@@ -263,16 +317,20 @@ def report(
             s.best_other >= match_threshold for s in positives
         ),
         "test_recall_at_review_by_stratum": {
-            stratum: _rates(
-                [
-                    s
-                    for s in positives
-                    if s.case.variant is (stratum == "spelling-variant")
-                ],
-                review_threshold,
-            )["recall"]
-            for stratum in ("spelling-variant", "different-name")
+            **{
+                stratum: _rates(
+                    [s for s in positives if s.case.stratum == stratum],
+                    review_threshold,
+                )["recall"]
+                for stratum in STRATA
+            },
+            "similar-letters": _rates(
+                [s for s in positives if s.case.similar_letters], review_threshold
+            )["recall"],
         },
+        "test_at_review_rates_by_kind_and_stratum": [
+            _by_kind_and_stratum(positives, row) for row in at_rates
+        ],
         "test_at_review_rates_spelling_variants": [
             {
                 "target_review_rate": row["target_review_rate"],
@@ -290,4 +348,29 @@ def report(
             for f in families
         },
         "cases": dict(Counter(f"{s.case.split}:{s.case.family}" for s in scored)),
+    }
+
+
+def _by_kind_and_stratum(
+    positives: Sequence[Scored], row: dict[str, Any]
+) -> dict[str, Any]:
+    threshold = row["dev"]["threshold"]
+    groups: dict[str, dict[str, list[Scored]]] = {}
+    for s in positives:
+        kind = s.case.kind or "unknown"
+        groups.setdefault(kind, {}).setdefault(s.case.stratum, []).append(s)
+    return {
+        "target_review_rate": row["target_review_rate"],
+        "threshold": threshold,
+        "recall": {
+            kind: {
+                stratum: _share(s.true_score >= threshold for s in cases)
+                for stratum, cases in sorted(strata.items())
+            }
+            for kind, strata in sorted(groups.items())
+        },
+        "positives": {
+            kind: {stratum: len(cases) for stratum, cases in sorted(strata.items())}
+            for kind, strata in sorted(groups.items())
+        },
     }
