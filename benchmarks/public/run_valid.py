@@ -126,7 +126,8 @@ def run(directory: Path, seed: int = 0, blocking: bool = True) -> dict[str, Any]
         "pairs": {"train": len(train), "valid": len(valid)},
         "known_entities": {
             "used": matcher.uses_known_entities,
-            "valid_average_precision_with_without": matcher.selection,
+            "entity_classifier_used": matcher.uses_entity_classifier,
+            "valid_average_precision": matcher.selection,
         },
         "valid": _f1(forced, truth),
         "valid_crossfit": {"f1": crossfit},

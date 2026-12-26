@@ -121,3 +121,67 @@ def build_catalogue(
         test=buckets["test"],
         matches=[(f"L{i}", f"R{i}") for i in range(len(left))],
     )
+
+
+@dataclass(frozen=True)
+class Listings:
+    """One table of shop listings, matched against itself."""
+
+    records: list[dict[str, object]]
+    train: list[tuple[str, str, int]]
+    valid: list[tuple[str, str, int]]
+    test: list[tuple[str, str, int]]
+
+
+def build_listings(
+    n_families: int = 12, family_size: int = 3, listings: int = 7, seed: int = 3
+) -> Listings:
+    """Products listed by many shops, in families of siblings told apart by one
+    number; training labels some listings of every product, and validation and test
+    pairs are between listings never labelled (the products are known, the listings
+    are new)."""
+    rng = random.Random(seed)
+    records: list[dict[str, object]] = []
+    products: list[list[str]] = []
+    families: list[list[int]] = []
+    for f in range(n_families):
+        brand, noun = rng.choice(BRANDS), rng.choice(NOUNS)
+        series = "".join(rng.choice("ABCDEFGHKMNPRSTX") for _ in range(2))
+        sizes = rng.sample((8, 12, 16, 24, 32, 48, 64), family_size)
+        members = []
+        for size in sizes:
+            ids = []
+            for k in range(listings):
+                words = [brand, series, f"{size}GB", noun, rng.choice(ADJECTIVES)]
+                rng.shuffle(words)
+                if rng.random() < 0.5:
+                    words = [w.upper() for w in words]
+                i = f"P{len(products)}-{k}"
+                ids.append(i)
+                records.append({"id": i, "title": " ".join(words), "shop": f"s{k}"})
+            members.append(len(products))
+            products.append(ids)
+        families.append(members)
+
+    def pairs(first: int, last: int) -> list[tuple[str, str, int]]:
+        out = []
+        for members in families:
+            for p in members:
+                ids = products[p][first:last]
+                out += [(a, b, 1) for a in ids for b in ids if a < b]
+                for q in members:
+                    if q != p:
+                        out.append((ids[0], products[q][first:last][-1], 0))
+        return out
+
+    return Listings(
+        records=records,
+        train=pairs(0, listings - 3),
+        valid=pairs(listings - 3, listings - 1),
+        test=[
+            (products[p][-1], products[q][-2], int(p == q))
+            for members in families
+            for p in members
+            for q in members
+        ],
+    )

@@ -33,7 +33,8 @@ def main() -> None:
     parser.add_argument(
         "--no-memory",
         action="store_true",
-        help="never use the memory of entities confirmed in the training labels",
+        help="never use what the training labels say about entities: neither the "
+        "memory of known entities nor the classifier of records into them",
     )
     args = parser.parse_args()
     root = args.data / args.bench
@@ -44,8 +45,9 @@ def main() -> None:
             (r["left_id"], r["right_id"], int(r["label"])) for r in _read(root / name)
         ]
 
+    forget = False if args.no_memory else None
     matcher = Matcher(
-        Schema.infer(left, right), known_entities=False if args.no_memory else None
+        Schema.infer(left, right), known_entities=forget, entity_classifier=forget
     )
     matcher.fit(left, right, pairs("train.jsonl"), pairs("valid.jsonl"))
     test = _read(root / "test.jsonl")

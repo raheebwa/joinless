@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from _engine_catalogue import Catalogue, build_catalogue
+from _engine_catalogue import Catalogue, Listings, build_catalogue, build_listings
 
 from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
 from joinless.engine.blocking import blocking_recall
@@ -325,5 +325,61 @@ def test_by_default_memory_is_kept_only_when_it_ranks_validation_pairs_better(
     catalogue: Catalogue, fitted: Matcher
 ) -> None:
     assert fitted.selection is not None
-    with_memory, without = fitted.selection
-    assert fitted.uses_known_entities == (with_memory > without)
+    assert set(fitted.selection) == {"none", "memory"}
+    assert fitted.uses_known_entities == (
+        fitted.selection["memory"] > fitted.selection["none"]
+    )
+
+
+def test_lists_labelled_one_pair_per_entity_have_no_entities_to_classify(
+    fitted: Matcher,
+) -> None:
+    # Every product of the catalogue is listed once a side: no entity has the
+    # several labelled records a classifier needs.
+    assert not fitted.uses_entity_classifier
+
+
+@pytest.fixture(scope="module")
+def listings() -> Listings:
+    return build_listings()
+
+
+def test_new_listings_of_known_products_are_matched_by_which_product_they_are(
+    listings: Listings,
+) -> None:
+    table = listings.records
+    schema = Schema.infer(table, table)
+    matcher = Matcher(schema, target_precision=0.95).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert matcher.selection is not None
+    assert set(matcher.selection) == {
+        "none",
+        "memory",
+        "classifier",
+        "memory+classifier",
+    }
+    best = max(matcher.selection, key=matcher.selection.__getitem__)
+    assert matcher.uses_entity_classifier == ("classifier" in best)
+    assert matcher.uses_known_entities == ("memory" in best)
+    told = Matcher(schema, known_entities=False, entity_classifier=True).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert told.uses_entity_classifier and not told.uses_known_entities
+    assert told.selection is None
+    scored = told.score_pairs(table, table, listings.test)
+    assert _f1(scored, listings.test) >= 0.9
+    links = told.link(table, table, one_to_one=False)
+    assert links and all(0.0 <= s.probability <= 1.0 for s in links)
+
+
+def test_a_matcher_told_not_to_classify_entities_does_not(
+    listings: Listings,
+) -> None:
+    table = listings.records
+    matcher = Matcher(Schema.infer(table, table), entity_classifier=False).fit(
+        table, table, listings.train, listings.valid
+    )
+    assert not matcher.uses_entity_classifier
+    assert matcher.selection is not None
+    assert set(matcher.selection) == {"none", "memory"}

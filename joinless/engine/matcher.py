@@ -7,10 +7,13 @@ isotonic regression on the validation pairs, and fits the three-answer threshold
 :mod:`joinless.engine.thresholds` on the same calibrated validation scores. Test pairs
 are never seen.
 
-With ``known_entities`` (by default, when it ranks the validation pairs better) the
-classifier also reads what the training labels say about the records of a pair
-(:mod:`joinless.engine.memory`): training pairs are described cross-fitted, validation
-and later pairs against the memory of every training pair.
+Two blocks of features read what the training labels say about the records of a
+pair: ``known_entities``, resemblance to labelled records and direct links
+(:mod:`joinless.engine.memory`), and ``entity_classifier``, which known entity each
+record is (:mod:`joinless.engine.entities`). Both describe training pairs without
+their own labels. Each is on, off, or (``None``, the default) chosen: a classifier is
+fitted for every allowed combination, and the one that ranks the validation pairs best
+(average precision) is kept; :attr:`Matcher.selection` records the scores.
 
 ``link`` runs blocking (:mod:`joinless.engine.blocking`), scores every candidate, and
 optionally keeps one link per record (:mod:`joinless.engine.assign`). It returns every
@@ -24,6 +27,7 @@ file: load only files you made or trust.
 
 from __future__ import annotations
 
+import itertools
 import os
 import pickle
 from collections.abc import Hashable, Iterable, Mapping, Sequence
@@ -36,6 +40,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import average_precision_score
 
 from joinless.engine import assign
+from joinless.engine.entities import EntityClassifier, EntitySide
 from joinless.engine.features import FeatureSpace, Prepared
 from joinless.engine.memory import KnownEntities, Memory, Side
 from joinless.engine.schema import Schema
@@ -46,6 +51,14 @@ Array = np.ndarray[Any, Any]
 
 _FORMAT = "joinless.engine.Matcher/1"
 _PAIR_CHUNK = 50_000
+
+
+@dataclass(frozen=True, slots=True)
+class _Sides:
+    """Both tables as the label-memory blocks in use see them."""
+
+    memory: tuple[Side, Side] | None
+    classes: tuple[EntitySide, EntitySide] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +110,7 @@ class Matcher:
         top_k: int = 10,
         max_assignment_size: int = 1_000_000,
         known_entities: bool | None = None,
+        entity_classifier: bool | None = None,
         random_state: int = 0,
     ) -> None:
         self.schema = schema
@@ -112,10 +126,12 @@ class Matcher:
         self.top_k = top_k
         self.max_assignment_size = max_assignment_size
         self.known_entities = known_entities
+        self.entity_classifier = entity_classifier
         self.random_state = random_state
         self.entities: KnownEntities | None = None
         self.memory: Memory | None = None
-        self.selection: tuple[float, float] | None = None
+        self.classes: EntityClassifier | None = None
+        self.selection: dict[str, float] | None = None
         self.features: FeatureSpace | None = None
         self.classifier: HistGradientBoostingClassifier | None = None
         self.calibrator: IsotonicRegression | None = None
@@ -141,41 +157,68 @@ class Matcher:
         pl, pr = features.prepare(left, "left"), features.prepare(right, "right")
         x_train, y_train = self._design(features, lt, rt, pl, pr, train)
         x_valid, y_valid = self._design(features, lt, rt, pl, pr, valid)
-        classifier = HistGradientBoostingClassifier(**self.classifier_params)
-        classifier.fit(x_train, y_train)
-        raw = classifier.predict_proba(x_valid)[:, 1]
-        self.entities, self.memory, self.selection = None, None, None
+        (tl, tr), (vl, vr) = (self._rows(lt, rt, pairs) for pairs in (train, valid))
+        # Each block of label-memory features: (name, train columns, valid columns).
+        blocks: list[tuple[str, Array, Array]] = []
+        entities = memory = None
         if self.known_entities is not False:
             entities = KnownEntities(self.schema).fit(left, right)
             sa, sb = entities.sides(left, right)
-            (tl, tr), (vl, vr) = (self._rows(lt, rt, pairs) for pairs in (train, valid))
             memory = entities.remember(sa, sb, tl, tr, y_train)
-            remembering = HistGradientBoostingClassifier(**self.classifier_params)
-            remembering.fit(
-                np.column_stack(
-                    [
-                        x_train,
-                        entities.cross_fitted(
-                            sa, sb, tl, tr, y_train, seed=self.random_state
-                        ),
-                    ]
-                ),
-                y_train,
-            )
-            recalled = remembering.predict_proba(
-                np.column_stack([x_valid, entities.compute(memory, sa, sb, vl, vr)])
-            )[:, 1]
-            if self.known_entities is None:
-                # Memory helps where records recur between labelled and scored pairs,
-                # and is noise where they do not: keep it only if it ranks the
-                # validation pairs better.
-                self.selection = (
-                    float(average_precision_score(y_valid, recalled)),
-                    float(average_precision_score(y_valid, raw)),
+            blocks.append(
+                (
+                    "memory",
+                    entities.cross_fitted(
+                        sa, sb, tl, tr, y_train, seed=self.random_state
+                    ),
+                    entities.compute(memory, sa, sb, vl, vr),
                 )
-            if self.selection is None or self.selection[0] > self.selection[1]:
-                classifier, raw = remembering, recalled
-                self.entities, self.memory = entities, memory
+            )
+        classifier = None
+        if self.entity_classifier is not False:
+            classifier = EntityClassifier(self.schema, seed=self.random_state).fit(
+                left, right, tl, tr, y_train
+            )
+            if classifier.usable:
+                ea, eb = classifier.sides(left, right)
+                blocks.append(
+                    (
+                        "classifier",
+                        classifier.compute(ea, eb, tl, tr),
+                        classifier.compute(ea, eb, vl, vr),
+                    )
+                )
+        fixed = {"memory": self.known_entities, "classifier": self.entity_classifier}
+        options = [
+            chosen
+            for chosen in itertools.product((False, True), repeat=len(blocks))
+            if all(
+                fixed[name] is None or fixed[name] == on
+                for (name, _, _), on in zip(blocks, chosen, strict=True)
+            )
+        ]
+        fits = []
+        for chosen in options:
+            kept = [b for b, on in zip(blocks, chosen, strict=True) if on]
+            model = HistGradientBoostingClassifier(**self.classifier_params)
+            model.fit(np.column_stack([x_train, *(b[1] for b in kept)]), y_train)
+            raw = model.predict_proba(np.column_stack([x_valid, *(b[2] for b in kept)]))
+            label = "+".join(b[0] for b in kept) or "none"
+            ap = float(average_precision_score(y_valid, raw[:, 1]))
+            fits.append((ap, label, model, raw[:, 1]))
+        # Label memory helps where records or entities recur between labelled and
+        # scored pairs, and is noise where they do not: keep the combination that
+        # ranks the validation pairs best (the first, without memory, on ties).
+        self.selection = (
+            {label: ap for ap, label, _, _ in fits} if len(fits) > 1 else None
+        )
+        best = max(range(len(fits)), key=lambda k: (fits[k][0], -k))
+        _, label, model, raw = fits[best]
+        used = set(label.split("+"))
+        self.entities, self.memory = (
+            (entities, memory) if "memory" in used else (None, None)
+        )
+        self.classes = classifier if "classifier" in used else None
         calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
         calibrator.fit(raw, y_valid)
         self._thresholds = Thresholds.fit(
@@ -183,7 +226,7 @@ class Matcher:
         )
         self.features, self.classifier, self.calibrator = (
             features,
-            classifier,
+            model,
             calibrator,
         )
         return self
@@ -200,6 +243,11 @@ class Matcher:
     def uses_known_entities(self) -> bool:
         """Whether the fitted matcher consults what its training labels said."""
         return self.memory is not None
+
+    @property
+    def uses_entity_classifier(self) -> bool:
+        """Whether the fitted matcher asks which known entity each record is."""
+        return self.classes is not None
 
     def _design(
         self,
@@ -235,10 +283,11 @@ class Matcher:
 
     # -- scoring -----------------------------------------------------------------
 
-    def _sides(
-        self, left: Sequence[Record], right: Sequence[Record]
-    ) -> tuple[Side, Side] | None:
-        return None if self.entities is None else self.entities.sides(left, right)
+    def _sides(self, left: Sequence[Record], right: Sequence[Record]) -> _Sides:
+        return _Sides(
+            None if self.entities is None else self.entities.sides(left, right),
+            None if self.classes is None else self.classes.sides(left, right),
+        )
 
     def _probabilities(
         self,
@@ -246,19 +295,21 @@ class Matcher:
         b: Prepared,
         li: Array,
         ri: Array,
-        sides: tuple[Side, Side] | None,
+        sides: _Sides,
     ) -> Array:
         features, classifier, calibrator, _ = self._fitted()
         out = np.zeros(len(li))
         for start in range(0, len(li), _PAIR_CHUNK):
             stop = start + _PAIR_CHUNK
-            x = features.compute(a, b, li[start:stop], ri[start:stop])
-            if sides is not None:
+            rows = li[start:stop], ri[start:stop]
+            parts = [features.compute(a, b, *rows)]
+            if sides.memory is not None:
                 assert self.entities is not None and self.memory is not None
-                known = self.entities.compute(
-                    self.memory, *sides, li[start:stop], ri[start:stop]
-                )
-                x = np.column_stack([x, known])
+                parts.append(self.entities.compute(self.memory, *sides.memory, *rows))
+            if sides.classes is not None:
+                assert self.classes is not None
+                parts.append(self.classes.compute(*sides.classes, *rows))
+            x = np.column_stack(parts)
             out[start:stop] = calibrator.predict(classifier.predict_proba(x)[:, 1])
         return out
 
