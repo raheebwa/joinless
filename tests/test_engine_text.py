@@ -16,6 +16,7 @@ from joinless.engine.text import (
     normalize,
     parse_date,
     parse_number,
+    quantities_by_unit,
 )
 
 
@@ -66,6 +67,51 @@ def test_capacities_are_numbers_not_codes_and_agree_across_units() -> None:
 
 def test_bare_numbers_are_kept_without_trailing_zeros() -> None:
     assert extract_numbers("model 13.30 and 7") == frozenset({"13.3", "7"})
+
+
+def test_a_short_letter_suffix_written_apart_meets_the_joined_model_number() -> None:
+    assert extract_codes("Varokin QX1100 IS camera") == extract_codes(
+        "Varokin QX1100IS blue"
+    )
+
+
+def test_a_preposition_after_a_model_number_is_not_its_suffix() -> None:
+    assert extract_codes("Varokin QX1100 or QX1200") == frozenset({"qx1100", "qx1200"})
+
+
+def test_model_numbers_differing_only_in_their_suffix_still_differ() -> None:
+    assert extract_codes("QX1100B") != extract_codes("QX1100C")
+
+
+def test_a_longer_word_after_a_model_number_is_not_its_suffix() -> None:
+    assert extract_codes("QX1100 camera") == frozenset({"qx1100"})
+
+
+def test_a_resolution_mark_is_not_stripped_to_a_bare_number() -> None:
+    assert extract_codes("1080p screen") == frozenset({"1080p"})
+
+
+def test_a_number_is_not_read_with_the_digits_of_the_next_quantity() -> None:
+    assert extract_numbers("149.00 46in") == frozenset({"149", "46in"})
+
+
+def test_a_price_after_a_short_word_is_not_read_as_a_model_number() -> None:
+    assert extract_codes("Varokin camera blue 199.99") == frozenset()
+
+
+def test_quantities_are_grouped_by_unit_and_bare_numbers_left_out() -> None:
+    numbers = extract_numbers("player 8GB 2.0 GHz 149.00 46in")
+    assert quantities_by_unit(numbers) == {
+        "gb": frozenset({"8gb"}),
+        "ghz": frozenset({"2ghz"}),
+        "in": frozenset({"46in"}),
+    }
+
+
+def test_spelled_out_units_read_as_their_short_forms() -> None:
+    assert extract_numbers("52 inch") == extract_numbers("52in")
+    assert extract_numbers("52 inches") == extract_numbers("52in")
+    assert extract_numbers("7.2 Megapixel") == extract_numbers("7.2MP")
 
 
 def test_extracting_from_text_without_codes_gives_empty_sets() -> None:
