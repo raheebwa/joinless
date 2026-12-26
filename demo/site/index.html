@@ -76,7 +76,7 @@ footer{padding:28px 0 48px;color:var(--soft);font-size:14px;border-top:1px solid
 <span id="status" role="status"></span>
 </div>
 <div class="scroll"><table id="out" hidden><thead><tr><th>List A</th><th>List B</th><th>Answer</th><th>Probability</th><th>Why</th></tr></thead><tbody></tbody></table></div>
-<p class="note" id="modelnote">The model on this page is general-purpose: it treats each row as one block of text and was fitted on the training pairs of one public product benchmark (Abt-Buy), so it suits product lists best. It runs version 1 of the engine: version 2 scores higher on the benchmarks but is overconfident on lists of a handful of rows, where its compare-against-alternatives signal means little. That is being fixed. A model fitted on your own labelled pairs, with your columns, is more accurate.</p>
+<p class="note" id="modelnote">The model on this page is general-purpose: it treats each row as one block of text and was fitted on the training pairs of one public product benchmark (Abt-Buy), with the training-label memory off so it does not lean on products it has seen. It suits product lists best. Measured on benchmarks it never saw, it holds on catalogue-style lists but not on lists crowded with near-identical variants: a model fitted on your own labelled pairs, with your columns, is far more accurate.</p>
 </section>
 
 <section id="scores">

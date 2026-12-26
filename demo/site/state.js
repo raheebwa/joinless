@@ -31,9 +31,9 @@ window.JL_STATE = {
   steps: [
     "Version 3 (now): a per-product classifier for sibling variants (DDR4-3200 against DDR4-3600), a small multilingual unit and word table, field values looked for in the other record's text, a short-list classifier so small lists behave like large ones, and one rule for when to use the training-label blocks.",
     "Tried and left out: frozen local text encoders and a frozen cross-encoder; they added nothing beyond noise.",
-    "Running now: a general model that holds up on lists it has never seen, measured by leaving one benchmark out. It will replace the demo model here, which still runs version 1.",
+    "Done: the demo on this page now runs the current engine. Model numbers written apart (SD1100 IS) now equal joined ones, and capacities and sizes in the same unit conflict (8GB against 16GB). Measured by leaving one benchmark out, the general model transfers between catalogue-style benchmarks but scores only 4\u201340 on WDC Products, the dense-variants benchmark, depending on settings; the published fine-tuned matcher got 29\u201349 there.",
     "This round: the per-product classifier now reads words that carry numbers (64GB against 128GB) as whole tokens, and is seeded. WDC Products rose from 77.4 to 81.4 on test, 0.8 under the best local system. Walmart-Amazon did not move on validation and was not rescored.",
-    "Next: Walmart-Amazon (89.0 against 91.6), DBLP-Scholar (95.4 against 95.6), WDC (81.4 against 82.2). Test looks are rationed: 26 so far.",
+    "Running now: a small open language model, run frozen on this machine\u2019s CPU, as a tiebreaker for the pairs the engine marks unsure. Then: Walmart-Amazon (89.0 against 91.6), DBLP-Scholar (95.4 against 95.6), WDC (81.4 against 82.2). Test looks are rationed: 26 so far.",
     "Done: command line, self-hosted HTTP server with a Dockerfile.",
     "Sanctions-name screening on the public-domain US OFAC list and the UK list (Open Government Licence), second cut: with 10% of names sent to review it finds 94% (OFAC) and 92% (UK) of person spelling variants, and 74\u201377% of organisation aliases. Short of the 99% a screening team needs; measured on our own alias test built from the lists, not on OpenSanctions.",
     "Freeze the engine, then collect and double-label fresh pairs for the deciding test."
