@@ -56,7 +56,7 @@ footer{padding:28px 0 48px;color:var(--soft);font-size:14px;border-top:1px solid
 </style></head><body>
 <header class="band"><div class="wrap">
 <h1>One engine links messy lists on an ordinary computer, with no hosted AI</h1>
-<p class="lede">joinless compares records field by field, fits a small classical model on labelled pairs, and answers each pair match, no match or unsure. Version 1 is below: try it on your own lists, then see how it scores against the best published systems.</p>
+<p class="lede">joinless compares records field by field, fits a small classical model on labelled pairs, and answers each pair match, no match or unsure. The current version is below: try it on your own lists, then see how it scores against the best published systems.</p>
 <div class="figs" id="figs"></div>
 </div></header>
 <main class="wrap">
@@ -76,7 +76,7 @@ footer{padding:28px 0 48px;color:var(--soft);font-size:14px;border-top:1px solid
 <span id="status" role="status"></span>
 </div>
 <div class="scroll"><table id="out" hidden><thead><tr><th>List A</th><th>List B</th><th>Answer</th><th>Probability</th><th>Why</th></tr></thead><tbody></tbody></table></div>
-<p class="note" id="modelnote">The model on this page is general-purpose: it treats each row as one block of text and was fitted on the training pairs of one public product benchmark (Abt-Buy), so it suits product lists best. A model fitted on your own labelled pairs, with your columns, is more accurate.</p>
+<p class="note" id="modelnote">The model on this page is general-purpose: it treats each row as one block of text and was fitted on the training pairs of one public product benchmark (Abt-Buy), so it suits product lists best. It runs version 1 of the engine: version 2 scores higher on the benchmarks but is overconfident on lists of a handful of rows, where its compare-against-alternatives signal means little. That is being fixed. A model fitted on your own labelled pairs, with your columns, is more accurate.</p>
 </section>
 
 <section id="scores">
@@ -134,7 +134,8 @@ function bars(){
   ${[['joinless v'+DATA.version, x.us, 'us'], ['Best local: '+x.localBy, x.local, 'loc'], ['Best overall: '+x.overallBy, x.overall, '']].filter(r=>r[1]!=null).map(([l,v,c]) =>
    `<div class="bar ${c}"><span>${esc(l)}</span><i style="width:${(v/max*100).toFixed(1)}%"></i><b>${v.toFixed(1)}</b></div>`).join('')}
   <p>${esc(x.note||'')}</p></div>`).join('');
-  $('scoresub').insertAdjacentHTML('beforeend', '');
+  if (DATA.memoryNote) $('scoresub').insertAdjacentHTML('afterend', `<p class="sub">${esc(DATA.memoryNote)}</p>`);
+  $('scorehead').textContent = 'How version '+DATA.version+' scores';
 }
 $('needs').innerHTML = DATA.needs.map(([t,d]) => `<li><b>${esc(t)}</b>${esc(d)}</li>`).join('');
 $('steps').innerHTML = DATA.steps.map(s => `<li>${esc(s)}</li>`).join('');
