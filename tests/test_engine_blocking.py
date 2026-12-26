@@ -105,3 +105,19 @@ def test_blocking_recall_is_the_share_of_true_matches_among_the_candidates() -> 
 def test_blocking_recall_without_any_true_match_is_refused() -> None:
     with pytest.raises(ValueError, match="true match"):
         blocking_recall([("a", "1")], [])
+
+
+def test_records_whose_names_agree_are_proposed_though_their_text_says_otherwise() -> (
+    None
+):
+    shared_a = "ships worldwide from our warehouse with tracked delivery included"
+    shared_b = "refurbished stock tested by engineers with a full year of cover"
+    left_full = [f"varokin camera {shared_a}", f"quilmet router {shared_b}"]
+    right_full = [f"varokin camera {shared_b}", f"quilmet router {shared_a}"]
+    names = (["varokin camera", "quilmet router"], ["varokin camera", "quilmet router"])
+    plain = _as_set(*candidate_pairs(left_full, right_full, top_k=1))
+    assert (0, 0) not in plain
+    both = _as_set(
+        *candidate_pairs(left_full, right_full, top_k=1, extra_views=[names])
+    )
+    assert {(0, 0), (1, 1)} <= both

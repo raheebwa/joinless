@@ -36,7 +36,6 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import average_precision_score
 
 from joinless.engine import assign
-from joinless.engine.blocking import candidate_pairs
 from joinless.engine.features import FeatureSpace, Prepared
 from joinless.engine.memory import KnownEntities, Memory, Side
 from joinless.engine.schema import Schema
@@ -297,13 +296,7 @@ class Matcher:
     # -- linking -----------------------------------------------------------------
 
     def _candidates(self, a: Prepared, b: Prepared) -> tuple[Array, Array]:
-        return candidate_pairs(
-            a.combined.full,
-            b.combined.full,
-            top_k=self.top_k,
-            left_codes=a.combined.code_sets,
-            right_codes=b.combined.code_sets,
-        )
+        return self._fitted()[0].neighbourhood(a, b, top_k=self.top_k)
 
     def candidates(
         self, left: Sequence[Record], right: Sequence[Record]

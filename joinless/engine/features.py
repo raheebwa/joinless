@@ -90,6 +90,7 @@ _WORD_PATTERN = r"(?u)\b\w+\b"
 _DIGIT = re.compile(r"\d")
 _NEAR_MISS_MIN_LENGTH = 3
 _CONTEXT_TOP_K = 10
+_IDENTITY_KINDS = frozenset({"name", "code"})
 
 
 def _key(text: str) -> int:
@@ -441,6 +442,7 @@ class Prepared:
     sides: list[Any]
     combined: _StringSide
     ids: list[str]
+    identity: list[str] | None = None
     contexts: list[tuple[Prepared, _Context]] = field(default_factory=list)
 
 
@@ -507,6 +509,38 @@ class FeatureSpace:
             sides,
             self.combined.prepare(self._joined(records, side)),
             [str(r.get("id")) for r in records],
+            self._identity(records, side),
+        )
+
+    def _identity(self, records: Sequence[Record], side: str) -> list[str] | None:
+        """Names and codes alone, when other string fields would otherwise drown them."""
+        identity = [f for f in self.schema.fields if f.kind in _IDENTITY_KINDS]
+        strings = [f for f in self.schema.fields if f.kind in STRING_KINDS]
+        if not identity or len(identity) == len(strings):
+            return None
+        columns = [self._strings(records, spec, side) for spec in identity]
+        return [
+            normalize(" ".join(v for v in row if v))
+            for row in zip(*columns, strict=True)
+        ]
+
+    def neighbourhood(
+        self, a: Prepared, b: Prepared, top_k: int = _CONTEXT_TOP_K
+    ) -> tuple[Array, Array]:
+        """Candidate pairs by blocking over the joined text and over names alone."""
+        ca, cb = a.combined, b.combined
+        views = (
+            [(a.identity, b.identity)]
+            if a.identity is not None and b.identity is not None
+            else []
+        )
+        return candidate_pairs(
+            ca.full,
+            cb.full,
+            top_k=top_k,
+            left_codes=ca.code_sets,
+            right_codes=cb.code_sets,
+            extra_views=views,
         )
 
     def _context(self, a: Prepared, b: Prepared) -> _Context:
@@ -514,13 +548,7 @@ class FeatureSpace:
             if other is b:
                 return known
         ca, cb = a.combined, b.combined
-        li, ri = candidate_pairs(
-            ca.full,
-            cb.full,
-            top_k=_CONTEXT_TOP_K,
-            left_codes=ca.code_sets,
-            right_codes=cb.code_sets,
-        )
+        li, ri = self.neighbourhood(a, b)
         # A record met in both tables, same id and same content, is one record and
         # not its own alternative: that is what matching a table to itself looks like.
         itself = (

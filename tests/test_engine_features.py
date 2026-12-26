@@ -264,3 +264,22 @@ def test_one_prepared_table_met_with_two_others_keeps_their_contexts_apart() -> 
         space.prepare(left, "left"), space.prepare(lonely, "right"), pair, pair
     )
     assert after[0, column] == fresh[0, column] > 0
+
+
+def test_the_neighbourhood_also_looks_at_names_alone() -> None:
+    schema = Schema([FieldSpec("title"), FieldSpec("about", kind="text")])
+    shared_a = "ships worldwide from our warehouse with tracked delivery included"
+    shared_b = "refurbished stock tested by engineers with a full year of cover"
+    left = [
+        {"id": 1, "title": "varokin camera", "about": shared_a},
+        {"id": 2, "title": "quilmet router", "about": shared_b},
+    ]
+    right = [
+        {"id": 3, "title": "varokin camera", "about": shared_b},
+        {"id": 4, "title": "quilmet router", "about": shared_a},
+    ]
+    space = FeatureSpace(schema).fit(left, right)
+    li, ri = space.neighbourhood(
+        space.prepare(left, "left"), space.prepare(right, "right"), top_k=1
+    )
+    assert {(0, 0), (1, 1)} <= set(zip(li.tolist(), ri.tolist(), strict=True))

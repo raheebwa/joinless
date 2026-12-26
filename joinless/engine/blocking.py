@@ -4,7 +4,10 @@
 Candidates are the union of
 
 - each left record's ``top_k`` nearest right records by TF-IDF cosine over the whole
-  record's text, and each right record's ``top_k`` nearest left records; and
+  record's text, and each right record's ``top_k`` nearest left records;
+- the same again for each extra view of the records (``extra_views``), such as their
+  identity fields alone, where a long description would otherwise drown a name that
+  agrees; and
 - every pair sharing a model number (see :func:`joinless.engine.text.extract_codes`).
 
 Memory and time stay bounded on lists of millions of records:
@@ -124,13 +127,15 @@ def candidate_pairs(
     max_term_frequency: int = 2000,
     max_code_frequency: int = 20,
     work_budget: int = 20_000_000,
+    extra_views: Sequence[tuple[Sequence[str], Sequence[str]]] = (),
 ) -> tuple[Array, Array]:
     """Unique candidate pairs as two aligned index arrays ``(left_rows, right_rows)``."""
     found: list[tuple[Array, Array]] = [(np.zeros(0), np.zeros(0))]
     if len(left_texts) and len(right_texts):
-        found += _text_pairs(
-            left_texts, right_texts, top_k, max_term_frequency, work_budget
-        )
+        for view_left, view_right in [(left_texts, right_texts), *extra_views]:
+            found += _text_pairs(
+                view_left, view_right, top_k, max_term_frequency, work_budget
+            )
     code_li, code_ri = _code_pairs(left_codes, right_codes, max_code_frequency)
     found.append((np.asarray(code_li), np.asarray(code_ri)))
     stacked = np.stack(
