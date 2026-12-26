@@ -14,6 +14,24 @@ warns nobody.
 
 ### Added
 
+- The record-matching engine `joinless.engine`
+  ([ADR-0018](docs/adrs/0018-full-matching-engine.md)): records of many typed fields,
+  blocking instead of a cross product, a gradient-boosted pair classifier fitted on
+  labelled pairs and calibrated on validation pairs, three answers (`match`,
+  `non-match`, `unsure`) from thresholds fitted on validation, and one-to-one links by
+  maximum-weight assignment. No language model is trained and no hosted model is
+  called.
+- Pair features that look for one record's field value (a model number, a brand)
+  inside the other record's text, also when it is split or kept in another field.
+- What the training labels say about a pair's records, in two blocks of features:
+  the memory of known entities (resemblance to labelled records, direct links) and
+  an entity classifier, one linear SVM per known entity, fitted out of fold, that
+  reads another language's units and product words through a small multilingual
+  lexicon ([wdc.md](benchmarks/public/experiments/wdc.md)).
+- A block is kept only when it adds reliably to the others: the mixes are tried by
+  validation average precision, and a mix must beat every simpler mix it contains
+  on at least 95% of paired bootstrap resamples of the validation pairs
+  (`Matcher.selection`, `Matcher.win_shares`).
 - `joinless engine fit | link | score` drive the matching engine from JSON Lines or
   CSV files ([docs/engine/serving.md](docs/engine/serving.md)).
 - `joinless serve`: a self-hosted, standard-library HTTP server with `/v1/score`,
@@ -40,6 +58,9 @@ warns nobody.
 
 ### Changed
 
+- The pair classifier no longer stops early: scikit-learn's default held out a random
+  tenth of any training set over 10,000 pairs, which cost accuracy and made the fit
+  depend on the seed.
 - A saved matcher is written as format `joinless.engine.Matcher/2`; files written
   before this change are refused on load and must be fitted again.
 

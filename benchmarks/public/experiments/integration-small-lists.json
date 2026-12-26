@@ -1,0 +1,136 @@
+[
+ {
+  "benchmark": "abt-buy",
+  "joinless": "/home/user/joinless/.claude/worktrees/agent-ab867cf23f7fd051c/joinless/__init__.py",
+  "flatten": false,
+  "seed": 0,
+  "known_entities": true,
+  "entity_classifier": false,
+  "pairs": 1000,
+  "thresholds": {
+   "low": 0.5854962516561912,
+   "forced": 0.5854962516561912,
+   "high": 0.5854962516561912
+  },
+  "short_thresholds": {
+   "low": 0.5,
+   "forced": 0.5,
+   "high": 0.8928571428571429
+  },
+  "mean_abs_diff": 0.013428515886935114,
+  "mean_abs_diff_matches": 0.037618984325945765,
+  "mean_abs_diff_non_matches": 0.010560294796851078,
+  "f1_full_crossfit": 0.96,
+  "full": {
+   "f1": 0.9758454106280193,
+   "unsure_share": 0.0,
+   "answered_accuracy": 0.995
+  },
+  "small": {
+   "f1": 0.9395348837209302,
+   "unsure_share": 0.014000000000000012,
+   "answered_accuracy": 0.9939148073022313
+  },
+  "answer_changed": 0.017,
+  "seconds": {
+   "fit": 25.0,
+   "small": 56.7
+  }
+ },
+ {
+  "benchmark": "abt-buy",
+  "joinless": "/home/user/joinless/.claude/worktrees/agent-ab867cf23f7fd051c/joinless/__init__.py",
+  "flatten": true,
+  "seed": 0,
+  "known_entities": true,
+  "entity_classifier": false,
+  "pairs": 1916,
+  "thresholds": {
+   "low": 0.506914406805807,
+   "forced": 0.873586368560443,
+   "high": 0.873586368560443
+  },
+  "short_thresholds": {
+   "low": 0.7,
+   "forced": 0.7,
+   "high": 0.9047619047619048
+  },
+  "mean_abs_diff": 0.015071926302182355,
+  "mean_abs_diff_matches": 0.04826632975388993,
+  "mean_abs_diff_non_matches": 0.011073068342502964,
+  "f1_full_crossfit": 0.9651741293532339,
+  "full": {
+   "f1": 0.972568578553616,
+   "unsure_share": 0.0,
+   "answered_accuracy": 0.994258872651357
+  },
+  "small": {
+   "f1": 0.9432098765432099,
+   "unsure_share": 0.01043841336116913,
+   "answered_accuracy": 0.9910337552742616
+  },
+  "answer_changed": 0.013569937369519834,
+  "seconds": {
+   "fit": 21.2,
+   "small": 88.8
+  },
+  "demo": [
+   {
+    "pair": "a1-b2",
+    "truth": true,
+    "p": 0.753,
+    "answer": "unsure",
+    "linked": "unsure"
+   },
+   {
+    "pair": "a1-b6",
+    "truth": false,
+    "p": 0.023,
+    "answer": "non-match",
+    "linked": null
+   },
+   {
+    "pair": "a2-b1",
+    "truth": true,
+    "p": 1.0,
+    "answer": "match",
+    "linked": "match"
+   },
+   {
+    "pair": "a2-b6",
+    "truth": false,
+    "p": 0.75,
+    "answer": "unsure",
+    "linked": "non-match"
+   },
+   {
+    "pair": "a3-b5",
+    "truth": false,
+    "p": 0.4,
+    "answer": "non-match",
+    "linked": null
+   },
+   {
+    "pair": "a4-b4",
+    "truth": true,
+    "p": 0.927,
+    "answer": "match",
+    "linked": "match"
+   },
+   {
+    "pair": "a5-b2",
+    "truth": false,
+    "p": 0.017,
+    "answer": "non-match",
+    "linked": null
+   },
+   {
+    "pair": "a5-b3",
+    "truth": false,
+    "p": 0.927,
+    "answer": "match",
+    "linked": "match"
+   }
+  ]
+ }
+]
