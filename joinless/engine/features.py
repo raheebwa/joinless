@@ -21,33 +21,54 @@ Per field, by kind (``·`` marks a feature every kind has):
   both tables (name, text; char also code).
 - ``idf_jaccard`` / ``idf_containment``: shared words weighted by inverse document
   frequency, over the union and over the smaller side, a BM25-like overlap (name, text).
+- ``idf_unmatched_min`` / ``_max``: the share of each side's IDF weight that the other
+  side lacks, and ``idf_unmatched_top_min`` / ``_max``: the IDF of the rarest word found
+  on one side only, the smaller and the larger of the two sides (name, text). A rare
+  word on one side only ("pro", "2010", "bundle") is how variants differ.
 - ``contains``: one separator-free code contains the other (code).
 - ``code_*`` and ``num_*``: model numbers and quantities found in the value (see
   :mod:`joinless.engine.text`): shared count, Jaccard, conflict (both sides have some,
-  none shared), all equal, and how many sides have none (name, text, code).
+  none shared), all equal, how many sides have none, and how many each side has that
+  the other lacks, the smaller and the larger count (``*_unmatched_min`` / ``_max``;
+  also over words as ``token_unmatched_*``) (name, text, code).
+- ``code_best``: the closest two model numbers come (normalised edit similarity, 1 when
+  one is shared); ``code_near_miss``: the same over the numbers each side has and the
+  other lacks, so ``AB-1234`` against ``AB-1235`` scores high; ``code_digit_conflict``:
+  two such numbers of the same shape that differ only in their digits (name, text,
+  code). Unknown when a side has no model number.
 - ``rel_diff`` (number): ``|a - b| / max(|a|, |b|)``.
 - ``days`` and ``same_year`` (date).
 
 Across fields, the same text comparisons run once more over all string fields joined
 (``all_*``), which is where a model number written in the title on one side and in the
 description on the other is caught.
+
+**Context.** ``all__context_{char,word}_{left,right,min,max}``: the pair's TF-IDF
+cosine over the joined text minus the best cosine either record reaches with any
+*other* record of the opposite table, among the candidates blocking proposes for it. A
+pair that is not the best either record can do is rarely a match, however alike it
+reads; this is what tells a listing from its near-identical sibling. Context depends on
+the whole of both tables, so tables are always prepared whole. A record found in both
+tables under the same id with the same content is one record, not its own alternative.
 """
 
 from __future__ import annotations
 
+import re
 import zlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
 from rapidfuzz import fuzz
-from rapidfuzz.distance import JaroWinkler
+from rapidfuzz.distance import JaroWinkler, Levenshtein
 from rapidfuzz.process import cpdist
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from joinless.engine.blocking import candidate_pairs
 from joinless.engine.schema import STRING_KINDS, FieldSpec, Schema
 from joinless.engine.text import (
     extract_codes,
@@ -66,6 +87,10 @@ _HASH_BITS = 24
 _FUZZY_CHARS = 300
 _CHAR_FEATURES = 200_000
 _WORD_PATTERN = r"(?u)\b\w+\b"
+_DIGIT = re.compile(r"\d")
+_NEAR_MISS_MIN_LENGTH = 3
+_CONTEXT_TOP_K = 10
+_IDENTITY_KINDS = frozenset({"name", "code"})
 
 
 def _key(text: str) -> int:
@@ -123,6 +148,68 @@ def _set_features(
             f"{prefix}_empty",
             _with_missing((na == 0).astype(float) + (nb == 0), missing),
         ),
+        (
+            f"{prefix}_unmatched_min",
+            _with_missing(np.minimum(na - shared, nb - shared), missing),
+        ),
+        (
+            f"{prefix}_unmatched_max",
+            _with_missing(np.maximum(na - shared, nb - shared), missing),
+        ),
+    ]
+
+
+def _weighted(rows: sp.csr_matrix, weights: Array) -> sp.csr_matrix:
+    out = rows.tocsr(copy=True)
+    out.data = weights[out.indices]
+    return out
+
+
+def _binary(rows: sp.csr_matrix) -> sp.csr_matrix:
+    out = rows.copy()
+    out.data[:] = 1.0
+    return out
+
+
+def _positive(rows: sp.csr_matrix) -> sp.csr_matrix:
+    out = rows.tocsr()
+    out.data[out.data < 1e-6] = 0.0
+    out.eliminate_zeros()
+    return out
+
+
+def _code_near_misses(
+    a: Sequence[frozenset[str]],
+    b: Sequence[frozenset[str]],
+    li: Array,
+    ri: Array,
+    missing: Array,
+) -> Column:
+    """How close the model numbers of two records come without being the same."""
+    best = np.full(len(li), np.nan)
+    near = np.full(len(li), np.nan)
+    digits = np.full(len(li), np.nan)
+    for k, (i, j) in enumerate(zip(li.tolist(), ri.tolist(), strict=True)):
+        x, y = a[i], b[j]
+        if not x or not y:
+            continue
+        only_x = [c for c in x - y if len(c) >= _NEAR_MISS_MIN_LENGTH]
+        only_y = [c for c in y - x if len(c) >= _NEAR_MISS_MIN_LENGTH]
+        near[k] = max(
+            (Levenshtein.normalized_similarity(p, q) for p in only_x for q in only_y),
+            default=0.0,
+        )
+        best[k] = (
+            1.0
+            if x & y
+            else max(Levenshtein.normalized_similarity(p, q) for p in x for q in y)
+        )
+        shapes = {_DIGIT.sub("#", c) for c in only_x}
+        digits[k] = float(any(_DIGIT.sub("#", c) in shapes for c in only_y))
+    return [
+        ("code_best", _with_missing(best, missing)),
+        ("code_near_miss", _with_missing(near, missing)),
+        ("code_digit_conflict", _with_missing(digits, missing)),
     ]
 
 
@@ -214,7 +301,13 @@ class _Strings:
         if kind in ("name", "text"):
             ts = _paired(fuzz.token_set_ratio, a.text, b.text, li, ri) / 100.0
             out.append(("token_set", _with_missing(ts, missing)))
-            out += _set_features("token", a.tokens, b.tokens, li, ri, missing)[1:2]
+            out += [
+                column
+                for column in _set_features(
+                    "token", a.tokens, b.tokens, li, ri, missing
+                )
+                if column[0].endswith(("_jaccard", "_unmatched_min", "_unmatched_max"))
+            ]
         if kind == "code":
             contains = [
                 bool(x) and bool(y) and (x in y or y in x)
@@ -234,6 +327,7 @@ class _Strings:
             )
         if kind in ("name", "text", "code"):
             out += _set_features("code", a.codes, b.codes, li, ri, missing)
+            out += _code_near_misses(a.code_sets, b.code_sets, li, ri, missing)
             out += _set_features("num", a.numbers, b.numbers, li, ri, missing)
         return [(f"{self.label}__{name}", values) for name, values in out]
 
@@ -242,21 +336,28 @@ class _Strings:
     ) -> Column:
         assert self.word is not None
         idf = np.asarray(self.word.idf_, dtype=np.float32)
-        a_bin = a.copy()
-        a_bin.data[:] = 1.0
-        b_idf = b.copy()
-        b_idf.data = idf[b_idf.indices]
-        a_idf = a.copy()
-        a_idf.data = idf[a_idf.indices]
-        shared = _rowdot(a_bin, b_idf, li, ri)
-        ta = np.asarray(a_idf.sum(axis=1)).ravel()[li]
-        tb = np.asarray(b_idf.sum(axis=1)).ravel()[ri]
+        a_idf, b_idf = _weighted(a[li], idf), _weighted(b[ri], idf)
+        a_bin, b_bin = _binary(a_idf), _binary(b_idf)
+        shared = np.asarray(a_bin.multiply(b_idf).sum(axis=1)).ravel()
+        ta = np.asarray(a_idf.sum(axis=1)).ravel()
+        tb = np.asarray(b_idf.sum(axis=1)).ravel()
+        # Words of one side the other side lacks, weighted by rarity: a rare word
+        # present on one side only ("pro", "2010", "bundle") is a variant signal.
+        a_only = _positive(a_idf - a_idf.multiply(b_bin))
+        b_only = _positive(b_idf - b_idf.multiply(a_bin))
+        top_a = a_only.max(axis=1).toarray().ravel()
+        top_b = b_only.max(axis=1).toarray().ravel()
         with np.errstate(invalid="ignore", divide="ignore"):
             jaccard = shared / (ta + tb - shared)
             containment = shared / np.minimum(ta, tb)
+            share_a, share_b = (ta - shared) / ta, (tb - shared) / tb
         return [
             ("idf_jaccard", _with_missing(jaccard, missing)),
             ("idf_containment", _with_missing(containment, missing)),
+            ("idf_unmatched_min", _with_missing(np.fmin(share_a, share_b), missing)),
+            ("idf_unmatched_max", _with_missing(np.fmax(share_a, share_b), missing)),
+            ("idf_unmatched_top_min", _with_missing(np.minimum(top_a, top_b), missing)),
+            ("idf_unmatched_top_max", _with_missing(np.maximum(top_a, top_b), missing)),
         ]
 
 
@@ -308,11 +409,41 @@ class _Scalars:
 
 
 @dataclass
+class _Context:
+    """Per record of each side, its two best similarities to the other side."""
+
+    left: dict[str, tuple[Array, Array]]
+    right: dict[str, tuple[Array, Array]]
+
+
+def _top_two(rows: Array, cols: Array, values: Array, n: int) -> tuple[Array, Array]:
+    best = np.zeros((n, 2))
+    where = np.full((n, 2), -1, dtype=np.int64)
+    order = np.lexsort((-values, rows))
+    r, c, v = rows[order], cols[order], values[order]
+    first = np.flatnonzero(np.r_[True, r[1:] != r[:-1]]) if len(r) else r
+    second = first + 1
+    second = second[(second < len(r)) & (r[np.minimum(second, len(r) - 1)] == r[first])]
+    for slot, at in ((0, first), (1, second)):
+        best[r[at], slot] = v[at]
+        where[r[at], slot] = c[at]
+    return best, where
+
+
+def _best_other(top: tuple[Array, Array], rows: Array, own: Array) -> Array:
+    best, where = top
+    return np.where(where[rows, 0] == own, best[rows, 1], best[rows, 0])
+
+
+@dataclass
 class Prepared:
     """One table, prepared once, ready to be compared with any other prepared table."""
 
     sides: list[Any]
     combined: _StringSide
+    ids: list[str]
+    identity: list[str] | None = None
+    contexts: list[tuple[Prepared, _Context]] = field(default_factory=list)
 
 
 def _value(record: Record, key: str) -> object:
@@ -374,7 +505,91 @@ class FeatureSpace:
             else:
                 key = spec.left if side == "left" else spec.right
                 sides.append(comparator.prepare([_value(r, key) for r in records]))
-        return Prepared(sides, self.combined.prepare(self._joined(records, side)))
+        return Prepared(
+            sides,
+            self.combined.prepare(self._joined(records, side)),
+            [str(r.get("id")) for r in records],
+            self._identity(records, side),
+        )
+
+    def _identity(self, records: Sequence[Record], side: str) -> list[str] | None:
+        """Names and codes alone, when other string fields would otherwise drown them."""
+        identity = [f for f in self.schema.fields if f.kind in _IDENTITY_KINDS]
+        strings = [f for f in self.schema.fields if f.kind in STRING_KINDS]
+        if not identity or len(identity) == len(strings):
+            return None
+        columns = [self._strings(records, spec, side) for spec in identity]
+        return [
+            normalize(" ".join(v for v in row if v))
+            for row in zip(*columns, strict=True)
+        ]
+
+    def neighbourhood(
+        self, a: Prepared, b: Prepared, top_k: int = _CONTEXT_TOP_K
+    ) -> tuple[Array, Array]:
+        """Candidate pairs by blocking over the joined text and over names alone."""
+        ca, cb = a.combined, b.combined
+        views = (
+            [(a.identity, b.identity)]
+            if a.identity is not None and b.identity is not None
+            else []
+        )
+        return candidate_pairs(
+            ca.full,
+            cb.full,
+            top_k=top_k,
+            left_codes=ca.code_sets,
+            right_codes=cb.code_sets,
+            extra_views=views,
+        )
+
+    def _context(self, a: Prepared, b: Prepared) -> _Context:
+        for other, known in a.contexts:
+            if other is b:
+                return known
+        ca, cb = a.combined, b.combined
+        li, ri = self.neighbourhood(a, b)
+        # A record met in both tables, same id and same content, is one record and
+        # not its own alternative: that is what matching a table to itself looks like.
+        itself = (
+            np.asarray(a.ids, dtype=object)[li] == np.asarray(b.ids, dtype=object)[ri]
+        ) & (ca.keys[li] == cb.keys[ri])
+        li, ri = li[~itself], ri[~itself]
+        context = _Context({}, {})
+        for name, ma, mb in (("char", ca.char, cb.char), ("word", ca.word, cb.word)):
+            if ma is not None and mb is not None:
+                values = _rowdot(ma, mb, li, ri)
+                context.left[name] = _top_two(li, ri, values, len(a.ids))
+                context.right[name] = _top_two(ri, li, values, len(b.ids))
+        a.contexts.append((b, context))
+        return context
+
+    def _context_columns(
+        self, a: Prepared, b: Prepared, li: Array, ri: Array
+    ) -> Column:
+        context = self._context(a, b)
+        out: Column = []
+        for name, top_left in context.left.items():
+            matrix_a = a.combined.char if name == "char" else a.combined.word
+            matrix_b = b.combined.char if name == "char" else b.combined.word
+            assert matrix_a is not None and matrix_b is not None
+            similarity = _rowdot(matrix_a, matrix_b, li, ri)
+            left = similarity - _best_other(top_left, li, ri)
+            right = similarity - _best_other(context.right[name], ri, li)
+            missing = a.combined.missing[li] | b.combined.missing[ri]
+            out += [
+                (f"all__context_{name}_left", _with_missing(left, missing)),
+                (f"all__context_{name}_right", _with_missing(right, missing)),
+                (
+                    f"all__context_{name}_min",
+                    _with_missing(np.minimum(left, right), missing),
+                ),
+                (
+                    f"all__context_{name}_max",
+                    _with_missing(np.maximum(left, right), missing),
+                ),
+            ]
+        return out
 
     def _columns(
         self, a: Prepared, b: Prepared, li: Array, ri: Array | None = None
@@ -384,6 +599,7 @@ class FeatureSpace:
         for comparator, sa, sb in zip(self.comparators, a.sides, b.sides, strict=True):
             out += comparator.compute(sa, sb, li, ri)
         out += self.combined.compute(a.combined, b.combined, li, ri)
+        out += self._context_columns(a, b, li, ri)
         return out
 
     def compute(self, a: Prepared, b: Prepared, li: Array, ri: Array) -> Array:

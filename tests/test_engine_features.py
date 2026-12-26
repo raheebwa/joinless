@@ -129,3 +129,157 @@ def test_a_field_never_present_in_fitting_still_yields_its_features() -> None:
     )
     assert row["note__missing_left"] == row["note__missing_right"] == 1
     assert "note__tfidf_word" not in row
+
+
+def test_words_and_quantities_found_on_one_side_only_are_counted_per_side() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin drive 500GB"}],
+        [{"id": 2, "title": "Varokin drive 1TB 2 pack"}],
+    )
+    # 500gb is unmatched on the left; 1000gb and 2 on the right.
+    assert (row["title__num_unmatched_min"], row["title__num_unmatched_max"]) == (1, 2)
+    # "500gb" left; "1tb", "2", "pack" right.
+    assert row["title__token_unmatched_min"] == 1
+    assert row["title__token_unmatched_max"] == 3
+
+
+def test_an_unmatched_rare_word_weighs_more_than_an_unmatched_common_one() -> None:
+    common = [{"id": i, "title": f"Ostrelo item{i} edition"} for i in range(3, 12)]
+    rows = _features(
+        TITLE,
+        [{"id": 1, "title": "Ostrelo drive"}, *common],
+        [
+            {"id": 2, "title": "Ostrelo drive edition"},
+            {"id": 0, "title": "Ostrelo drive quasar"},
+        ],
+    )
+    plain, rare = rows[0], rows[1]
+    assert plain["title__idf_unmatched_min"] == 0
+    assert 0 < plain["title__idf_unmatched_max"] < rare["title__idf_unmatched_max"]
+    assert plain["title__idf_unmatched_top_max"] < rare["title__idf_unmatched_top_max"]
+    assert rare["title__idf_unmatched_top_min"] == 0
+
+
+def test_identical_values_leave_nothing_unmatched() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Ostrelo drive"}],
+        [{"id": 2, "title": "ostrelo drive"}],
+    )
+    for name in ("token", "code", "num"):
+        assert row[f"title__{name}_unmatched_max"] == 0
+    assert row["title__idf_unmatched_max"] == row["title__idf_unmatched_top_max"] == 0
+
+
+def test_a_model_number_one_character_away_is_a_near_miss_not_a_match() -> None:
+    sibling, unrelated, same = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin AB-1234 camera"}],
+        [
+            {"id": 2, "title": "Varokin AB-1235 camera"},
+            {"id": 3, "title": "Varokin XQ-9 camera"},
+            {"id": 4, "title": "Varokin camera AB1234"},
+        ],
+    )
+    assert sibling["title__code_near_miss"] > 0.8
+    assert sibling["title__code_digit_conflict"] == 1
+    assert unrelated["title__code_near_miss"] < 0.5
+    assert unrelated["title__code_digit_conflict"] == 0
+    assert sibling["title__code_best"] == sibling["title__code_near_miss"]
+    assert same["title__code_best"] == 1
+    assert same["title__code_near_miss"] == same["title__code_digit_conflict"] == 0
+
+
+def test_near_misses_are_unknown_when_a_side_has_no_model_number() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": 1, "title": "Varokin AB-1234 camera"}],
+        [{"id": 2, "title": "Varokin camera"}],
+    )
+    assert math.isnan(row["title__code_best"])
+    assert math.isnan(row["title__code_near_miss"])
+    assert math.isnan(row["title__code_digit_conflict"])
+
+
+def _pair(
+    rows: list[dict[str, float]], n_right: int, i: int, j: int
+) -> dict[str, float]:
+    return rows[i * n_right + j]
+
+
+def test_a_pair_beaten_by_a_closer_alternative_has_a_negative_margin() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    right = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+    ]
+    rows = _features(TITLE, left, right)
+    best, beaten = _pair(rows, 2, 0, 0), _pair(rows, 2, 0, 1)
+    assert best["all__context_char_left"] > 0
+    assert beaten["all__context_char_left"] < 0
+    assert beaten["all__context_word_left"] < 0
+    # Each right record has only one left record, so nothing beats it there.
+    assert beaten["all__context_char_right"] > 0
+    assert beaten["all__context_char_min"] == beaten["all__context_char_left"]
+    assert beaten["all__context_char_max"] == beaten["all__context_char_right"]
+
+
+def test_a_record_is_not_its_own_alternative_when_a_table_meets_itself() -> None:
+    table = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "b", "title": "Varokin compact camera AB-100 black"},
+    ]
+    rows = _features(TITLE, table, [dict(r) for r in table])
+    assert _pair(rows, 2, 0, 1)["all__context_char_min"] > 0
+
+
+def test_records_sharing_only_an_id_are_still_alternatives() -> None:
+    left = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "b", "title": "Quilmet router"},
+    ]
+    right = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver 2020"},
+        {"id": "b", "title": "Varokin compact camera AB-100 black"},
+    ]
+    rows = _features(TITLE, left, right)
+    assert _pair(rows, 2, 0, 1)["all__context_char_left"] < 0
+
+
+def test_one_prepared_table_met_with_two_others_keeps_their_contexts_apart() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    crowded = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+    ]
+    lonely = [{"id": "y", "title": "Varokin compact camera AB-100"}]
+    space = FeatureSpace(TITLE).fit(left, crowded)
+    a = space.prepare(left, "left")
+    pair = np.zeros(1, dtype=np.int64)
+    column = space.names.index("all__context_char_left")
+    space.compute(a, space.prepare(crowded, "right"), pair, pair + 1)
+    after = space.compute(a, space.prepare(lonely, "right"), pair, pair)
+    fresh = space.compute(
+        space.prepare(left, "left"), space.prepare(lonely, "right"), pair, pair
+    )
+    assert after[0, column] == fresh[0, column] > 0
+
+
+def test_the_neighbourhood_also_looks_at_names_alone() -> None:
+    schema = Schema([FieldSpec("title"), FieldSpec("about", kind="text")])
+    shared_a = "ships worldwide from our warehouse with tracked delivery included"
+    shared_b = "refurbished stock tested by engineers with a full year of cover"
+    left = [
+        {"id": 1, "title": "varokin camera", "about": shared_a},
+        {"id": 2, "title": "quilmet router", "about": shared_b},
+    ]
+    right = [
+        {"id": 3, "title": "varokin camera", "about": shared_b},
+        {"id": 4, "title": "quilmet router", "about": shared_a},
+    ]
+    space = FeatureSpace(schema).fit(left, right)
+    li, ri = space.neighbourhood(
+        space.prepare(left, "left"), space.prepare(right, "right"), top_k=1
+    )
+    assert {(0, 0), (1, 1)} <= set(zip(li.tolist(), ri.tolist(), strict=True))
