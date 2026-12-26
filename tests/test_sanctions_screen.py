@@ -130,8 +130,13 @@ def test_hits_are_ordered_best_first_and_limited(screener: Screener) -> None:
 def test_an_agreeing_birth_date_raises_the_score_and_says_so(
     screener: Screener,
 ) -> None:
-    plain = _top(screener.screen("Tarek Velloni"))
-    dated = _top(screener.screen("Tarek Velloni", birth_date="1971-03-14"))
+    # A name that scores below 1, so the evidence has room to move it.
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
+    dated = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1971-03-14"
+        )
+    )
     assert dated.score > plain.score
     assert any("date of birth agrees" in r for r in dated.reasons)
 
@@ -139,16 +144,26 @@ def test_an_agreeing_birth_date_raises_the_score_and_says_so(
 def test_an_agreeing_birth_year_raises_the_score_less_than_the_day(
     screener: Screener,
 ) -> None:
-    day = _top(screener.screen("Tarek Velloni", birth_date="1971-03-14"))
-    year = _top(screener.screen("Tarek Velloni", birth_date="1971"))
-    plain = _top(screener.screen("Tarek Velloni"))
+    day = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1971-03-14"
+        )
+    )
+    year = _top(
+        screener.screen("Omar Velloni", include_non_matches=True, birth_date="1971")
+    )
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
     assert plain.score < year.score < day.score
     assert any("year of birth agrees" in r for r in year.reasons)
 
 
 def test_a_birth_year_one_off_neither_helps_nor_hurts(screener: Screener) -> None:
-    plain = _top(screener.screen("Tarek Velloni"))
-    near = _top(screener.screen("Tarek Velloni", birth_date="1972-01-01"))
+    plain = _top(screener.screen("Omar Velloni", include_non_matches=True))
+    near = _top(
+        screener.screen(
+            "Omar Velloni", include_non_matches=True, birth_date="1972-01-01"
+        )
+    )
     assert near.score == pytest.approx(plain.score)
 
 

@@ -12,7 +12,7 @@ Python and package versions, and the SHA-256 of every list file used.
 It also reports the thresholds the documented rules would choose **on the
 development half alone**, so the shipped defaults can be checked against them:
 ``match`` is the lowest threshold sending at most 0.5% of development negatives to a
-match, ``review`` the highest keeping at least 80% of development spelling variants.
+match, ``review`` the lowest sending at most 10% of them to review.
 
 The name scorer was fitted on the development half of one list (``scorer_fitted_on``
 in the record, normally OFAC): that list's development figures are in-sample, its
@@ -39,7 +39,6 @@ from joinless.engine.sanctions.evaluation import (
     build_cases,
     report,
     score_cases,
-    threshold_for_recall,
     threshold_for_review_rate,
 )
 from joinless.engine.sanctions.screen import MATCH_THRESHOLD, REVIEW_THRESHOLD, Screener
@@ -81,7 +80,6 @@ def evaluate(cache: Path, source: str, negatives: int, seed: int) -> dict[str, o
     scored = score_cases(screener, [*positives, *sampled])
     elapsed = time.perf_counter() - start
     dev = [s for s in scored if s.case.split == "dev"]
-    dev_variants = [s for s in dev if s.case.truth is None or s.case.variant]
     return {
         "entries": len(entries),
         "names": screener.describe()["names"],
@@ -90,7 +88,7 @@ def evaluate(cache: Path, source: str, negatives: int, seed: int) -> dict[str, o
         "ms_per_query": round(1000 * elapsed / max(len(scored), 1), 2),
         "thresholds_from_dev_rules": {
             "match": threshold_for_review_rate(dev, 0.005),
-            "review": threshold_for_recall(dev_variants, 0.80),
+            "review": threshold_for_review_rate(dev, 0.10),
         },
         "report": report(
             scored, match_threshold=MATCH_THRESHOLD, review_threshold=REVIEW_THRESHOLD

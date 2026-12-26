@@ -32,8 +32,10 @@ move is reported as a reason:
 **Answers.** ``score >= match_threshold`` is ``match``; ``score >= review_threshold``
 is ``unsure``, the review queue; below that, ``non-match``. Screening is tuned for
 recall: a contradicting birth date or kind demotes a name match to review, it does not
-dismiss it. The default thresholds are fitted on the development half of the synthetic
-alias evaluation (:mod:`joinless.engine.sanctions.evaluation`); see
+dismiss it. The default thresholds are set on the development halves of the
+synthetic alias evaluation (:mod:`joinless.engine.sanctions.evaluation`) of the OFAC
+and UK lists: the lowest at which neither sends more than 0.5% of its hard negatives
+to ``match`` (0.96), and more than 10% to review (0.38), rounded up; see
 ``docs/engine/sanctions.md``.
 """
 
@@ -64,8 +66,8 @@ from joinless.engine.sanctions.watchlist import (
 )
 from joinless.engine.thresholds import Decision
 
-MATCH_THRESHOLD = 0.94
-REVIEW_THRESHOLD = 0.83
+MATCH_THRESHOLD = 0.96
+REVIEW_THRESHOLD = 0.38
 
 _DOB_DAY = 0.05
 _DOB_YEAR = 0.02
