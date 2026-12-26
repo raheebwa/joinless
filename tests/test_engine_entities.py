@@ -234,3 +234,12 @@ def test_lists_without_numbers_are_classified_on_their_words() -> None:
     assert classifier.attributes is None
     (row,) = _ask(classifier, records, [("new", "red-1")])
     assert row["entity__same_top"] == 1
+
+
+def test_two_fits_with_one_seed_describe_pairs_identically() -> None:
+    # The matcher's choices and thresholds rest on these features: a fit that
+    # changed from run to run would change answers without any change of data.
+    first, table = _fit()
+    second, _ = _fit()
+    asked = [("n1", "n2"), ("n1", "n3"), ("k3200-1", "n4")]
+    assert _ask(first, table, asked) == _ask(second, table, asked)

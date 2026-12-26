@@ -286,7 +286,9 @@ class EntityClassifier:
         return self
 
     def _model(self) -> LinearSVC:
-        return LinearSVC(C=self.regularization)
+        # liblinear visits the samples in a random order: seeded, a fit is the
+        # same on every run.
+        return LinearSVC(C=self.regularization, random_state=self.seed)
 
     def sides(
         self, left: Sequence[Record], right: Sequence[Record]
