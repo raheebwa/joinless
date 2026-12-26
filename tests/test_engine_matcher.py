@@ -261,3 +261,22 @@ def test_dates_categories_and_codes_take_part_in_matching() -> None:
     matcher = Matcher(schema).fit(cat.left, cat.right, cat.train, cat.valid)
     scored = matcher.score_pairs(cat.left, cat.right, cat.test)
     assert _f1(scored, cat.test) >= 0.8
+
+
+def test_a_pair_scores_the_same_alone_as_among_all_the_others(
+    catalogue: Catalogue,
+) -> None:
+    # Every third label flipped, so probabilities spread out instead of saturating.
+    def noisy(pairs: list[tuple[str, str, int]]) -> list[tuple[str, str, int]]:
+        return [
+            (lid, rid, y if k % 3 else 1 - y) for k, (lid, rid, y) in enumerate(pairs)
+        ]
+
+    matcher = Matcher(Schema.infer(catalogue.left, catalogue.right)).fit(
+        catalogue.left, catalogue.right, noisy(catalogue.train), noisy(catalogue.valid)
+    )
+    together = matcher.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    assert len({round(s.probability, 6) for s in together}) > 3
+    for k, pair in enumerate(catalogue.test):
+        (alone,) = matcher.score_pairs(catalogue.left, catalogue.right, [pair])
+        assert math.isclose(alone.probability, together[k].probability), pair

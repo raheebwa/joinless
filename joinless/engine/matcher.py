@@ -209,12 +209,11 @@ class Matcher:
             return []
         li = np.array([lt.row(p[0], "left") for p in wanted], dtype=np.int64)
         ri = np.array([rt.row(p[1], "right") for p in wanted], dtype=np.int64)
-        # Prepare only the records the pairs mention.
-        used_l, li_local = np.unique(li, return_inverse=True)
-        used_r, ri_local = np.unique(ri, return_inverse=True)
-        a = features.prepare([left[i] for i in used_l], "left")
-        b = features.prepare([right[i] for i in used_r], "right")
-        probabilities = self._probabilities(a, b, li_local, ri_local)
+        # Whole tables, not only the records the pairs mention: a pair is judged
+        # against each record's best alternative, so its score must not depend on
+        # which other pairs were asked about.
+        a, b = features.prepare(left, "left"), features.prepare(right, "right")
+        probabilities = self._probabilities(a, b, li, ri)
         return [
             self._scored(p[0], p[1], float(prob))  # type: ignore[arg-type]
             for p, prob in zip(wanted, probabilities, strict=True)

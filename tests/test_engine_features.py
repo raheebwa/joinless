@@ -200,3 +200,67 @@ def test_near_misses_are_unknown_when_a_side_has_no_model_number() -> None:
     assert math.isnan(row["title__code_best"])
     assert math.isnan(row["title__code_near_miss"])
     assert math.isnan(row["title__code_digit_conflict"])
+
+
+def _pair(
+    rows: list[dict[str, float]], n_right: int, i: int, j: int
+) -> dict[str, float]:
+    return rows[i * n_right + j]
+
+
+def test_a_pair_beaten_by_a_closer_alternative_has_a_negative_margin() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    right = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+    ]
+    rows = _features(TITLE, left, right)
+    best, beaten = _pair(rows, 2, 0, 0), _pair(rows, 2, 0, 1)
+    assert best["all__context_char_left"] > 0
+    assert beaten["all__context_char_left"] < 0
+    assert beaten["all__context_word_left"] < 0
+    # Each right record has only one left record, so nothing beats it there.
+    assert beaten["all__context_char_right"] > 0
+    assert beaten["all__context_char_min"] == beaten["all__context_char_left"]
+    assert beaten["all__context_char_max"] == beaten["all__context_char_right"]
+
+
+def test_a_record_is_not_its_own_alternative_when_a_table_meets_itself() -> None:
+    table = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "b", "title": "Varokin compact camera AB-100 black"},
+    ]
+    rows = _features(TITLE, table, [dict(r) for r in table])
+    assert _pair(rows, 2, 0, 1)["all__context_char_min"] > 0
+
+
+def test_records_sharing_only_an_id_are_still_alternatives() -> None:
+    left = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "b", "title": "Quilmet router"},
+    ]
+    right = [
+        {"id": "a", "title": "Varokin compact camera AB-100 silver 2020"},
+        {"id": "b", "title": "Varokin compact camera AB-100 black"},
+    ]
+    rows = _features(TITLE, left, right)
+    assert _pair(rows, 2, 0, 1)["all__context_char_left"] < 0
+
+
+def test_one_prepared_table_met_with_two_others_keeps_their_contexts_apart() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    crowded = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+    ]
+    lonely = [{"id": "y", "title": "Varokin compact camera AB-100"}]
+    space = FeatureSpace(TITLE).fit(left, crowded)
+    a = space.prepare(left, "left")
+    pair = np.zeros(1, dtype=np.int64)
+    column = space.names.index("all__context_char_left")
+    space.compute(a, space.prepare(crowded, "right"), pair, pair + 1)
+    after = space.compute(a, space.prepare(lonely, "right"), pair, pair)
+    fresh = space.compute(
+        space.prepare(left, "left"), space.prepare(lonely, "right"), pair, pair
+    )
+    assert after[0, column] == fresh[0, column] > 0

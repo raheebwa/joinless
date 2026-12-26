@@ -42,6 +42,14 @@ Per field, by kind (``·`` marks a feature every kind has):
 Across fields, the same text comparisons run once more over all string fields joined
 (``all_*``), which is where a model number written in the title on one side and in the
 description on the other is caught.
+
+**Context.** ``all__context_{char,word}_{left,right,min,max}``: the pair's TF-IDF
+cosine over the joined text minus the best cosine either record reaches with any
+*other* record of the opposite table, among the candidates blocking proposes for it. A
+pair that is not the best either record can do is rarely a match, however alike it
+reads; this is what tells a listing from its near-identical sibling. Context depends on
+the whole of both tables, so tables are always prepared whole. A record found in both
+tables under the same id with the same content is one record, not its own alternative.
 """
 
 from __future__ import annotations
@@ -49,7 +57,7 @@ from __future__ import annotations
 import re
 import zlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -60,6 +68,7 @@ from rapidfuzz.distance import JaroWinkler, Levenshtein
 from rapidfuzz.process import cpdist
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from joinless.engine.blocking import candidate_pairs
 from joinless.engine.schema import STRING_KINDS, FieldSpec, Schema
 from joinless.engine.text import (
     extract_codes,
@@ -80,6 +89,7 @@ _CHAR_FEATURES = 200_000
 _WORD_PATTERN = r"(?u)\b\w+\b"
 _DIGIT = re.compile(r"\d")
 _NEAR_MISS_MIN_LENGTH = 3
+_CONTEXT_TOP_K = 10
 
 
 def _key(text: str) -> int:
@@ -398,11 +408,40 @@ class _Scalars:
 
 
 @dataclass
+class _Context:
+    """Per record of each side, its two best similarities to the other side."""
+
+    left: dict[str, tuple[Array, Array]]
+    right: dict[str, tuple[Array, Array]]
+
+
+def _top_two(rows: Array, cols: Array, values: Array, n: int) -> tuple[Array, Array]:
+    best = np.zeros((n, 2))
+    where = np.full((n, 2), -1, dtype=np.int64)
+    order = np.lexsort((-values, rows))
+    r, c, v = rows[order], cols[order], values[order]
+    first = np.flatnonzero(np.r_[True, r[1:] != r[:-1]]) if len(r) else r
+    second = first + 1
+    second = second[(second < len(r)) & (r[np.minimum(second, len(r) - 1)] == r[first])]
+    for slot, at in ((0, first), (1, second)):
+        best[r[at], slot] = v[at]
+        where[r[at], slot] = c[at]
+    return best, where
+
+
+def _best_other(top: tuple[Array, Array], rows: Array, own: Array) -> Array:
+    best, where = top
+    return np.where(where[rows, 0] == own, best[rows, 1], best[rows, 0])
+
+
+@dataclass
 class Prepared:
     """One table, prepared once, ready to be compared with any other prepared table."""
 
     sides: list[Any]
     combined: _StringSide
+    ids: list[str]
+    contexts: list[tuple[Prepared, _Context]] = field(default_factory=list)
 
 
 def _value(record: Record, key: str) -> object:
@@ -464,7 +503,65 @@ class FeatureSpace:
             else:
                 key = spec.left if side == "left" else spec.right
                 sides.append(comparator.prepare([_value(r, key) for r in records]))
-        return Prepared(sides, self.combined.prepare(self._joined(records, side)))
+        return Prepared(
+            sides,
+            self.combined.prepare(self._joined(records, side)),
+            [str(r.get("id")) for r in records],
+        )
+
+    def _context(self, a: Prepared, b: Prepared) -> _Context:
+        for other, known in a.contexts:
+            if other is b:
+                return known
+        ca, cb = a.combined, b.combined
+        li, ri = candidate_pairs(
+            ca.full,
+            cb.full,
+            top_k=_CONTEXT_TOP_K,
+            left_codes=ca.code_sets,
+            right_codes=cb.code_sets,
+        )
+        # A record met in both tables, same id and same content, is one record and
+        # not its own alternative: that is what matching a table to itself looks like.
+        itself = (
+            np.asarray(a.ids, dtype=object)[li] == np.asarray(b.ids, dtype=object)[ri]
+        ) & (ca.keys[li] == cb.keys[ri])
+        li, ri = li[~itself], ri[~itself]
+        context = _Context({}, {})
+        for name, ma, mb in (("char", ca.char, cb.char), ("word", ca.word, cb.word)):
+            if ma is not None and mb is not None:
+                values = _rowdot(ma, mb, li, ri)
+                context.left[name] = _top_two(li, ri, values, len(a.ids))
+                context.right[name] = _top_two(ri, li, values, len(b.ids))
+        a.contexts.append((b, context))
+        return context
+
+    def _context_columns(
+        self, a: Prepared, b: Prepared, li: Array, ri: Array
+    ) -> Column:
+        context = self._context(a, b)
+        out: Column = []
+        for name, top_left in context.left.items():
+            matrix_a = a.combined.char if name == "char" else a.combined.word
+            matrix_b = b.combined.char if name == "char" else b.combined.word
+            assert matrix_a is not None and matrix_b is not None
+            similarity = _rowdot(matrix_a, matrix_b, li, ri)
+            left = similarity - _best_other(top_left, li, ri)
+            right = similarity - _best_other(context.right[name], ri, li)
+            missing = a.combined.missing[li] | b.combined.missing[ri]
+            out += [
+                (f"all__context_{name}_left", _with_missing(left, missing)),
+                (f"all__context_{name}_right", _with_missing(right, missing)),
+                (
+                    f"all__context_{name}_min",
+                    _with_missing(np.minimum(left, right), missing),
+                ),
+                (
+                    f"all__context_{name}_max",
+                    _with_missing(np.maximum(left, right), missing),
+                ),
+            ]
+        return out
 
     def _columns(
         self, a: Prepared, b: Prepared, li: Array, ri: Array | None = None
@@ -474,6 +571,7 @@ class FeatureSpace:
         for comparator, sa, sb in zip(self.comparators, a.sides, b.sides, strict=True):
             out += comparator.compute(sa, sb, li, ri)
         out += self.combined.compute(a.combined, b.combined, li, ri)
+        out += self._context_columns(a, b, li, ri)
         return out
 
     def compute(self, a: Prepared, b: Prepared, li: Array, ri: Array) -> Array:
