@@ -280,3 +280,50 @@ def test_a_pair_scores_the_same_alone_as_among_all_the_others(
     for k, pair in enumerate(catalogue.test):
         (alone,) = matcher.score_pairs(catalogue.left, catalogue.right, [pair])
         assert math.isclose(alone.probability, together[k].probability), pair
+
+
+@pytest.fixture(scope="module")
+def remembering(catalogue: Catalogue) -> Matcher:
+    schema = Schema.infer(catalogue.left, catalogue.right)
+    matcher = Matcher(schema, target_precision=0.95, known_entities=True)
+    return matcher.fit(
+        catalogue.left, catalogue.right, catalogue.train, catalogue.valid
+    )
+
+
+def test_a_matcher_told_to_remember_known_entities_does_and_still_matches(
+    catalogue: Catalogue, remembering: Matcher
+) -> None:
+    assert remembering.uses_known_entities
+    scored = remembering.score_pairs(catalogue.left, catalogue.right, catalogue.test)
+    assert _f1(scored, catalogue.test) >= 0.9
+    links = remembering.link(catalogue.left, catalogue.right)
+    assert links and all(0.0 <= s.probability <= 1.0 for s in links)
+
+
+def test_a_remembering_matcher_loads_back_and_scores_identically(
+    catalogue: Catalogue, remembering: Matcher, tmp_path: Path
+) -> None:
+    path = tmp_path / "remembering.pkl"
+    remembering.save(path)
+    loaded = Matcher.load(path)
+    pairs = catalogue.test[:40]
+    assert loaded.score_pairs(catalogue.left, catalogue.right, pairs) == (
+        remembering.score_pairs(catalogue.left, catalogue.right, pairs)
+    )
+
+
+def test_a_matcher_told_to_forget_does_not_remember(catalogue: Catalogue) -> None:
+    matcher = Matcher(
+        Schema.infer(catalogue.left, catalogue.right), known_entities=False
+    ).fit(catalogue.left, catalogue.right, catalogue.train, catalogue.valid)
+    assert not matcher.uses_known_entities
+    assert matcher.selection is None
+
+
+def test_by_default_memory_is_kept_only_when_it_ranks_validation_pairs_better(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    assert fitted.selection is not None
+    with_memory, without = fitted.selection
+    assert fitted.uses_known_entities == (with_memory > without)
