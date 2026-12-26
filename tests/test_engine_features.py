@@ -373,3 +373,22 @@ def test_a_sub_list_cut_from_prepared_tables_compares_as_if_prepared_alone() -> 
     # The whole tables are untouched by the cut: their context is their own.
     whole = space.compute(a, b, keep_left[li], keep_right[ri])
     assert not np.allclose(whole, cut, equal_nan=True)
+
+
+def test_a_pair_read_alone_is_as_if_its_tables_held_only_its_two_records() -> None:
+    space = FeatureSpace(CATALOGUE).fit(LEFT, RIGHT)
+    a, b = space.prepare(LEFT, "left"), space.prepare(RIGHT, "right")
+    li, ri = np.array([0, 1, 2, 5]), np.array([0, 1, 2, 0])
+    read_alone = space.alone(space.compute(a, b, li, ri))
+    for k, (i, j) in enumerate(zip(li, ri, strict=True)):
+        pair = np.zeros(1, dtype=np.int64)
+        alone = space.compute(
+            a.subset(np.array([i])), b.subset(np.array([j])), pair, pair
+        )
+        assert np.allclose(read_alone[k], alone[0], equal_nan=True)
+
+
+def test_the_context_says_how_many_records_each_list_held() -> None:
+    rows = _features(CATALOGUE, LEFT, RIGHT[:2])
+    assert {r["all__context_records_min"] for r in rows} == {2}
+    assert {r["all__context_records_max"] for r in rows} == {6}

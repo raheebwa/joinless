@@ -55,8 +55,11 @@ the whole of both tables, so tables are always prepared whole. A record found in
 tables under the same id with the same content is one record, not its own alternative.
 
 ``all__context_alternatives_{min,max}``: how many other candidates the pair's two
-records had, the fewer and the more. A margin over many alternatives is strong evidence
-and a margin over none is no evidence; this lets the classifier tell the two apart.
+records had, the fewer and the more, and ``all__context_records_{min,max}``: how many
+records the smaller and the larger list held. A margin over many alternatives in a
+whole catalogue is strong evidence and a margin over none is no evidence; these let the
+classifier tell the two apart. :meth:`FeatureSpace.alone` re-reads rows as if each
+pair's lists held only its two records.
 """
 
 from __future__ import annotations
@@ -628,9 +631,12 @@ class FeatureSpace:
         candidate = np.isin(li * len(b.ids) + ri, context.pairs)
         alt_left = context.count_left[li] - candidate
         alt_right = context.count_right[ri] - candidate
+        sizes = np.ones(len(li))
         out: Column = [
             ("all__context_alternatives_min", np.minimum(alt_left, alt_right) * 1.0),
             ("all__context_alternatives_max", np.maximum(alt_left, alt_right) * 1.0),
+            ("all__context_records_min", sizes * min(len(a.ids), len(b.ids))),
+            ("all__context_records_max", sizes * max(len(a.ids), len(b.ids))),
         ]
         for name, top_left in context.left.items():
             matrix_a = a.combined.char if name == "char" else a.combined.word
@@ -663,6 +669,20 @@ class FeatureSpace:
             out += comparator.compute(sa, sb, li, ri)
         out += self.combined.compute(a.combined, b.combined, li, ri)
         out += self._context_columns(a, b, li, ri)
+        return out
+
+    def alone(self, x: Array) -> Array:
+        """Rows of :meth:`compute` re-read as if each pair's tables held only its two
+        records: no alternatives, so no margins. Everything else is about the pair.
+        """
+        out = np.array(x, dtype=np.float64)
+        for k, name in enumerate(self.names):
+            if name.startswith(("all__context_char", "all__context_word")):
+                out[:, k] = np.nan
+            elif name.startswith("all__context_alternatives"):
+                out[:, k] = 0.0
+            elif name.startswith("all__context_records"):
+                out[:, k] = 1.0
         return out
 
     def compute(self, a: Prepared, b: Prepared, li: Array, ri: Array) -> Array:
