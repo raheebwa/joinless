@@ -14,6 +14,10 @@ development half alone**, so the shipped defaults can be checked against them:
 ``match`` is the lowest threshold sending at most 0.5% of development negatives to a
 match, ``review`` the highest keeping at least 80% of development spelling variants.
 
+The name scorer was fitted on the development half of one list (``scorer_fitted_on``
+in the record, normally OFAC): that list's development figures are in-sample, its
+test figures and every other list's figures are not.
+
 This is not the OpenSanctions benchmark, and no labelled data is used.
 """
 
@@ -30,6 +34,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from joinless.engine.sanctions import _fitted
 from joinless.engine.sanctions.evaluation import (
     build_cases,
     report,
@@ -114,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         "negatives_per_split": args.negatives_per_split,
         "shipped_thresholds": {"match": MATCH_THRESHOLD, "review": REVIEW_THRESHOLD},
         "lists": {s: manifest.get(s) for s in sources},
+        "scorer_fitted_on": {k: v for k, v in _fitted.FITTED_ON.items() if k != "list"},
         "results": {},
     }
     for source in sources:

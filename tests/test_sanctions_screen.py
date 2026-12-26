@@ -251,3 +251,45 @@ def test_the_overall_answer_is_the_strongest_hit(screener: Screener) -> None:
     assert overall_decision(unsure) is Decision.UNSURE
     assert overall_decision(screener.screen("Tarek Omar Velloni")) is Decision.MATCH
     assert overall_decision([]) is Decision.NON_MATCH
+
+
+def test_an_acronym_finds_the_organisation_it_abbreviates() -> None:
+    entries = [
+        Entry("a:1", "a", "Velloni Trading Cooperative", kind="organization"),
+        Entry("a:2", "a", "Osterhagen Marine", kind="organization"),
+    ]
+    hits = Screener(entries).screen(
+        "VTC", kind="organization", include_non_matches=True
+    )
+    assert _top(hits).entry_id == "a:1"
+    assert _top(Screener(entries).screen("Velloni Trading Cooperative")).score == 1.0
+
+
+def test_a_listed_acronym_is_found_from_the_name_it_stands_for() -> None:
+    entries = [Entry("a:1", "a", "VTC", kind="organization")]
+    hits = Screener(entries).screen(
+        "Velloni Trading Cooperative", include_non_matches=True
+    )
+    assert _top(hits).entry_id == "a:1"
+
+
+def test_a_spelling_that_differs_only_in_voicing_is_found() -> None:
+    entries = [
+        Entry("g:1", "g", "Tarek Gaidukevich", kind="person"),
+        Entry("g:2", "g", "Tarek Osterhagen", kind="person"),
+    ]
+    hit = _top(Screener(entries).screen("Tarek Haidukevich", kind="person"))
+    assert hit.entry_id == "g:1"
+
+
+def test_without_a_model_the_alignment_score_is_the_name_score() -> None:
+    plain = Screener(ENTRIES, model=None)
+    hit = _top(plain.screen("Taryk Omar Weloni", include_non_matches=True))
+    assert hit.entry_id == "t:1"
+    assert any("alignment" in r for r in hit.reasons)
+
+
+def test_the_shortlist_bounds_how_many_names_are_compared_in_full() -> None:
+    narrow = Screener(ENTRIES, rerank=1)
+    hits = narrow.screen("Omar Velloni", include_non_matches=True)
+    assert len(hits) == 1

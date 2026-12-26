@@ -1,19 +1,27 @@
 # SPDX-License-Identifier: MIT
 """Screen a name against watchlist entries: candidates, a score, three answers.
 
-**Candidates.** Every listed name (primary and aliases) is indexed by three kinds of
-key: each token's phonetic key, each token's first three letters, and the phonetic
-key of the whole name written as one word (so *Abdalkarim* meets *Abd al Karim*). A
-query collects the names sharing a key with it, weighting each key by how rare it is.
-Keys held by more than ``max_postings`` names are skipped while rarer keys exist, so
-a common given name does not flood the candidates; when a query has only common keys
-they are used anyway. At most ``max_candidates`` names, ranked by shared key weight and
-then by closeness in token count, are scored in full.
+**Candidates.** Every listed name (primary and aliases) is indexed by five kinds of
+key: each token's phonetic key, its coarse key (three letters or more), its first
+three letters, the phonetic key of the whole name written as one word (so
+*Abdalkarim* meets *Abd al Karim*), and the name's acronyms (and a one-word name as
+an acronym, so *NIOC* meets *National Iranian Oil Co*). A query collects the names
+sharing a key with it, weighting each key by how rare it is. Keys held by more than
+``max_postings`` names are skipped while rarer keys exist, so a common given name
+does not flood the candidates; when a query has only common keys they are used
+anyway. At most ``max_candidates`` names, ranked by shared key weight and then by
+closeness in token count, are ranked by
+:func:`~joinless.engine.sanctions.names.quick_similarity`, and the best ``rerank``
+of those are compared in full.
 
-**Score.** The name score is :func:`~joinless.engine.sanctions.names.name_similarity`
-of the query against the entry's best-matching name, with each token weighted by its
+**Score.** Each shortlisted name is aligned with the query by
+:func:`~joinless.engine.sanctions.names.compare`, with each token weighted by its
 rarity in the list (a token in five names or fewer weighs 1, the most common weigh
-0.2). Evidence then moves it, and every move is reported as a reason:
+0.2). The name score is the probability the fitted scorer
+(:mod:`joinless.engine.sanctions.scorer`) gives that comparison, or, with
+``model=None``, the alignment score itself; a name with exactly the query's tokens
+scores 1. An entry scores its best name. Evidence then moves the score, and every
+move is reported as a reason:
 
 - date of birth: the same day +0.05; a year inside a listed range +0.02; every listed
   date two or more years away -0.10; one year away, no change;
@@ -39,10 +47,15 @@ from typing import Any
 
 from joinless.engine.sanctions.names import (
     KINDS,
-    name_similarity,
+    acronyms,
+    as_acronym,
+    coarse_key,
+    compare,
     name_tokens,
     phonetic_key,
+    quick_similarity,
 )
+from joinless.engine.sanctions.scorer import MODEL, TreeModel, pair_features
 from joinless.engine.sanctions.watchlist import (
     BirthDate,
     Entry,
@@ -96,10 +109,15 @@ class Hit:
 
 def _keys(tokens: Sequence[str]) -> set[str]:
     keys = {"j:" + phonetic_key("".join(tokens))}
+    keys.update("a:" + a for a in acronyms(tokens))
+    if (short := as_acronym(tokens)) is not None:
+        keys.add("a:" + short)
     for token in tokens:
         keys.add("x:" + token[:3])
         if key := phonetic_key(token):
             keys.add("p:" + key)
+        if len(coarse := coarse_key(token)) >= 3:
+            keys.add("c:" + coarse)
     return keys
 
 
@@ -114,6 +132,8 @@ class Screener:
         review_threshold: float = REVIEW_THRESHOLD,
         max_postings: int = 2000,
         max_candidates: int = 500,
+        rerank: int = 100,
+        model: TreeModel | None = MODEL,
     ) -> None:
         if not 0.0 <= review_threshold <= match_threshold:
             raise ValueError(
@@ -124,6 +144,8 @@ class Screener:
         self.review_threshold = review_threshold
         self.max_postings = max_postings
         self.max_candidates = max_candidates
+        self.rerank = rerank
+        self.model = model
         self._name_entry: list[int] = []
         self._name_text: list[str] = []
         self._name_tokens: list[tuple[str, ...]] = []
@@ -175,6 +197,27 @@ class Screener:
             key=lambda i: (-shared[i], abs(len(self._name_tokens[i]) - len(tokens))),
         )[: self.max_candidates]
 
+    def _shortlist(self, tokens: tuple[str, ...]) -> list[int]:
+        quick = sorted(
+            (-quick_similarity(tokens, self._name_tokens[i], self._weight), i)
+            for i in self._candidates(tokens)
+        )
+        return [i for _, i in quick[: self.rerank]]
+
+    def _name_score(self, tokens: tuple[str, ...], index: int) -> tuple[float, float]:
+        """The name score and the alignment score behind it."""
+        listed = self._name_tokens[index]
+        if sorted(tokens) == sorted(listed):
+            return 1.0, 1.0
+        comparison = compare(tokens, listed, self._weight)
+        if self.model is None:
+            return comparison.score, comparison.score
+        kind = self.entries[self._name_entry[index]].kind
+        return (
+            self.model.probability(pair_features(comparison, kind)),
+            comparison.score,
+        )
+
     def screen(
         self,
         name: str,
@@ -196,16 +239,16 @@ class Screener:
         tokens = name_tokens(name, kind)
         if not tokens:
             raise ValueError("the name to screen has no letters or digits")
-        best: dict[int, tuple[float, int]] = {}
-        for index in self._candidates(tokens):
-            score = name_similarity(tokens, self._name_tokens[index], self._weight)
+        best: dict[int, tuple[float, float, int]] = {}
+        for index in self._shortlist(tokens):
+            score, alignment = self._name_score(tokens, index)
             e = self._name_entry[index]
             if e not in best or score > best[e][0]:
-                best[e] = (score, index)
+                best[e] = (score, alignment, index)
         place = normalise_country(country) if country else None
         hits = [
-            self._hit(e, s, i, dates, place, kind)
-            for e, (s, i) in best.items()
+            self._hit(e, s, a, i, dates, place, kind)
+            for e, (s, a, i) in best.items()
             if s > 0
         ]
         hits.sort(key=lambda h: (-h.score, h.entry_id))
@@ -217,6 +260,7 @@ class Screener:
         self,
         e: int,
         name_score: float,
+        alignment: float,
         index: int,
         dates: tuple[BirthDate, ...],
         country: str | None,
@@ -224,7 +268,12 @@ class Screener:
     ) -> Hit:
         entry = self.entries[e]
         matched = self._name_text[index]
-        reasons = [f"name similarity {name_score:.3f} with listed name {matched!r}"]
+        reasons = [
+            (
+                f"name score {name_score:.3f} (alignment {alignment:.3f}) "
+                f"with listed name {matched!r}"
+            )
+        ]
         score = name_score
         if dates and entry.birth_dates:
             delta, reason = _date_evidence(dates[0], entry.birth_dates)
