@@ -164,7 +164,7 @@ class Screener:
     def _candidates(self, tokens: tuple[str, ...]) -> list[int]:
         keys = [k for k in _keys(tokens) if k in self._postings]
         rare = [k for k in keys if len(self._postings[k]) <= self.max_postings]
-        shared: Counter[int] = Counter()
+        shared: dict[int, float] = defaultdict(float)
         for key in rare or keys:
             postings = self._postings[key]
             weight = math.log(self._n / len(postings)) + 1.0

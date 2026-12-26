@@ -71,6 +71,7 @@ def test_one_alias_per_entry_is_held_out_and_removed_from_the_list() -> None:
     by_id = {e.id: e for e in reduced}
     assert len({c.truth for c in positives}) == len(positives)
     for case in positives:
+        assert case.truth is not None
         assert case.query not in by_id[case.truth].names
         original = next(e for e in entries if e.id == case.truth)
         assert case.query in original.aliases

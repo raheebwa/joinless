@@ -238,7 +238,7 @@ def report(
     the given thresholds, per split and per case family."""
     dev = [s for s in scored if s.case.split == "dev"]
     test = [s for s in scored if s.case.split == "test"]
-    at_rates = []
+    at_rates: list[dict[str, Any]] = []
     for rate in review_rates:
         t = threshold_for_review_rate(dev, rate)
         at_rates.append(
