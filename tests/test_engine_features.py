@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -12,7 +13,9 @@ from joinless.engine.features import FeatureSpace
 
 
 def _features(
-    schema: Schema, left: list[dict[str, object]], right: list[dict[str, object]]
+    schema: Schema,
+    left: Sequence[Mapping[str, object]],
+    right: Sequence[Mapping[str, object]],
 ) -> list[dict[str, float]]:
     space = FeatureSpace(schema).fit(left, right)
     a, b = space.prepare(left, "left"), space.prepare(right, "right")
