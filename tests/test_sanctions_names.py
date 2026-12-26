@@ -26,6 +26,11 @@ def test_names_in_other_scripts_are_transliterated_to_latin_letters() -> None:
     assert name_similarity(greek, name_tokens("Nikos Dimitriou")) >= 0.9
 
 
+def test_an_apostrophe_or_soft_sign_does_not_split_a_word() -> None:
+    assert name_tokens("Dara O'Neill") == ("dara", "oneill")
+    assert name_tokens("Анатольевич") == ("anatolevich",)
+
+
 def test_honorifics_and_generational_suffixes_are_dropped_from_a_person() -> None:
     assert name_tokens("Dr. Tarek Velloni Jr.", kind="person") == ("tarek", "velloni")
     assert name_tokens("Shaykh Haji Omar Faradi", kind="person") == ("omar", "faradi")
@@ -128,6 +133,20 @@ def test_an_initial_does_not_match_a_name_with_another_first_letter() -> None:
 
 def test_an_omitted_middle_name_costs_little() -> None:
     assert _sim("Omar Faradi", "Omar Rashid Faradi") >= 0.8
+
+
+def test_a_middle_name_the_list_records_costs_less_than_one_the_query_adds() -> None:
+    listed = name_tokens("Omar Rashid Faradi")
+    assert name_similarity(name_tokens("Omar Faradi"), listed) > name_similarity(
+        listed, name_tokens("Omar Faradi")
+    )
+
+
+def test_an_omitted_patronymic_costs_less_than_an_omitted_given_name() -> None:
+    patronymic = _sim("Boris Kravtsov", "Boris Ilyich Kravtsov")
+    given = _sim("Boris Kravtsov", "Boris Pavel Kravtsov")
+    assert given < patronymic
+    assert patronymic >= 0.9
 
 
 def test_a_surname_alone_is_weaker_evidence_than_the_full_name() -> None:

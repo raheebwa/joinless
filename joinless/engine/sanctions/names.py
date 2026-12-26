@@ -2,8 +2,9 @@
 """Person and organisation names: normalised tokens, phonetic keys, similarity.
 
 **Normalisation** (:func:`name_tokens`): any script is transliterated to Latin
-letters with ``anyascii`` (ISC licence), case and diacritics are folded, punctuation
-becomes a space. For a person, honorifics, ranks and generational suffixes are
+letters with ``anyascii`` (ISC licence), case and diacritics are folded, apostrophes
+are removed (*O'Neill* is one word, as is a Cyrillic name with a soft sign), and other
+punctuation becomes a space. For a person, honorifics, ranks and generational suffixes are
 dropped wherever they stand (``Dr``, ``Shaykh``, ``Haji``, ``Jr`` ...); for an
 organisation, legal forms are dropped from either end (``Ltd``, ``LLC``, ``OOO``,
 ``GmbH``, ``S.A.``, spelled-out forms such as "Limited Liability Company"). When the
@@ -23,10 +24,12 @@ for transliteration variants rather than English spelling.
 to one, best pairs first, ignoring word order. A token pair scores its Jaro-Winkler
 similarity, at least 0.88 when the phonetic keys agree, 0.9 when one token is the
 other's initial, and 1 when equal; pairs under 0.7 are left unaligned. The name score
-is the weighted mean over aligned pairs, where each token left unaligned on either
-side adds 0.35 of its weight to the denominator: an omitted middle name costs a
-little, a surname alone is weak evidence. Particles (``al``, ``bin``, ``van`` ...)
-weigh 0.3 of a token. When the two names have different numbers of tokens, their
+is the weighted mean over aligned pairs, where each token left unaligned adds a share
+of its weight to the denominator: 0.35 for a token of the query, 0.2 for a token of
+the listed name (the second argument), because a name as given to a business often
+omits middle names the list records. A surname alone is still weak evidence.
+Particles (``al``, ``bin``, ``van`` ...) and East Slavic patronymics (*-ovich*,
+*-evna* ...) weigh 0.3 of a token. When the two names have different numbers of tokens, their
 concatenations are also compared (Indel similarity, times 0.95), so *Abd al Karim*
 and *Abdalkarim* score high.
 """
@@ -36,6 +39,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 from anyascii import anyascii
 from rapidfuzz.distance import Indel, JaroWinkler
@@ -43,6 +47,8 @@ from rapidfuzz.distance import Indel, JaroWinkler
 KINDS = ("person", "organization", "vessel", "aircraft")
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+# Apostrophes (and the soft and hard signs transliterated as them) join a word.
+_APOSTROPHES = re.compile(r"['`\u2019\u02b9\u02bc\u02bb]")
 
 _HONORIFICS = frozenset(
     {
@@ -225,7 +231,12 @@ _PARTICLES = frozenset(
     }
 )
 _PARTICLE_WEIGHT = 0.3
-_UNALIGNED_COST = 0.35
+_UNALIGNED_QUERY_COST = 0.35
+_UNALIGNED_LISTED_COST = 0.2
+# East Slavic patronymics: commonly left out of a name as given.
+_PATRONYMIC = re.compile(
+    r"^[a-z]{3,}(?:ovich|evich|yevich|ievich|ich|ovna|evna|yevna|ievna|ichna)$"
+)
 _MIN_ALIGNED = 0.7
 _PHONETIC_FLOOR = 0.88
 _INITIAL_SCORE = 0.9
@@ -265,6 +276,7 @@ _SPELLING_RULES: tuple[tuple[str, str], ...] = (
 
 def _fold(value: str) -> list[str]:
     latin = anyascii(unicodedata.normalize("NFKC", value)).casefold()
+    latin = _APOSTROPHES.sub("", latin)
     return _NON_ALNUM.sub(" ", latin).split()
 
 
@@ -298,6 +310,7 @@ def name_tokens(value: str, kind: str | None = None) -> tuple[str, ...]:
     return tuple(kept or tokens)
 
 
+@lru_cache(maxsize=1 << 18)
 def phonetic_key(token: str) -> str:
     """The consonant skeleton of one token (see the module docstring)."""
     s = "".join(c for c in token.casefold() if "a" <= c <= "z")
@@ -344,7 +357,8 @@ def name_similarity(
         return 0.0
 
     def w(token: str) -> float:
-        return weight(token) * (_PARTICLE_WEIGHT if token in _PARTICLES else 1.0)
+        minor = token in _PARTICLES or _PATRONYMIC.match(token) is not None
+        return weight(token) * (_PARTICLE_WEIGHT if minor else 1.0)
 
     cells = sorted(
         (
@@ -367,10 +381,11 @@ def name_similarity(
         pair_weight = (w(query[i]) + w(candidate[j])) / 2
         numerator += score * pair_weight
         denominator += pair_weight
-    unaligned = sum(w(t) for i, t in enumerate(query) if i not in used_q) + sum(
+    denominator += _UNALIGNED_QUERY_COST * sum(
+        w(t) for i, t in enumerate(query) if i not in used_q
+    ) + _UNALIGNED_LISTED_COST * sum(
         w(t) for j, t in enumerate(candidate) if j not in used_c
     )
-    denominator += _UNALIGNED_COST * unaligned
     aligned = numerator / denominator if denominator else 0.0
     if len(query) == len(candidate):
         return aligned
