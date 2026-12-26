@@ -67,6 +67,10 @@ def test_a_leading_honorific_is_dropped_when_the_kind_is_unknown() -> None:
         "Varokin Trading Limited Liability Company",
         "Varokin Trading S.A.",
         "Obshchestvo s Ogranichennoy Otvetstvennostyu Varokin Trading",
+        "Varokin Trading S.A. de C.V.",
+        "Varokin Trading SAL",
+        "Varokin Trading DMCC",
+        "Varokin Trading PTC",
     ],
 )
 def test_legal_forms_are_dropped_from_either_end_of_an_organisation(raw: str) -> None:
@@ -294,3 +298,50 @@ def test_the_quick_similarity_ranks_like_the_full_one_on_plain_names() -> None:
     assert quick_similarity(name_tokens("T Velloni"), q) >= 0.85
     assert quick_similarity(q, name_tokens("Brigitta Osterhagen")) < 0.5
     assert quick_similarity((), q) == 0.0
+
+
+def test_a_word_that_ends_another_aligns_with_it() -> None:
+    # A compound surname or a name with its first part left out: Kader, Abdelkader.
+    c = compare(("kader", "velloni"), ("abdelkader", "velloni"))
+    assert c.query_coverage == pytest.approx(1.0)
+    assert c.weakest_pair >= 0.8
+    assert compare(("der", "velloni"), ("abdelkader", "velloni")).query_coverage < 1
+
+
+def test_short_romanised_syllables_differing_in_voicing_align() -> None:
+    c = compare(("yon", "kun", "chon"), ("yun", "gun", "jon"))
+    assert c.query_coverage == pytest.approx(1.0)
+    assert c.weakest_pair >= 0.86
+
+
+def test_belarusian_feminine_patronymics_are_read_as_patronymics() -> None:
+    russian = name_tokens("Yekaterina Aleksandrovna Fedosenko", "person")
+    belarusian = name_tokens("Katsyaryna Alyaksandrauna Fedasenka", "person")
+    assert name_similarity(russian, belarusian) >= 0.9
+
+
+def test_a_comparison_reports_the_letters_and_length_of_its_weakest_pair() -> None:
+    c = compare(("tarek", "velloni"), ("tareq", "veloni"))
+    assert c.weakest_letters < 1.0
+    assert c.weakest_length == 5
+    assert 0.0 < c.mean_pair < 1.0
+    assert c.rarest_aligned == pytest.approx(1.0)
+
+
+def test_arabic_script_keeps_the_vowels_its_letters_write() -> None:
+    # anyascii drops alif and writes waw and yeh as w and y; read as vowels instead.
+    assert name_tokens("محمد علي") == ("mhmd", "ali")
+    assert name_tokens("نور الله") == ("nur", "allh")
+    assert name_tokens("وليد") == ("wlid",)
+    assert _sim("عبد الكريم", "Abdul Karim") >= 0.85
+    assert _sim("فاطمة", "Fatima") >= 0.88
+
+
+def test_chinese_and_korean_characters_are_read_one_syllable_each() -> None:
+    assert name_tokens("王小明") == ("wang", "xiao", "ming")
+    assert _sim("王小明", "Xiaoming Wang") >= 0.88
+    assert _sim("김민준", "Kim Min Jun") >= 0.85
+
+
+def test_an_ampersand_is_the_word_and() -> None:
+    assert name_tokens("Varokin & Velloni") == name_tokens("Varokin and Velloni")

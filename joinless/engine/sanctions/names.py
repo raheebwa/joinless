@@ -2,7 +2,10 @@
 """Person and organisation names: normalised tokens, phonetic keys, similarity.
 
 **Normalisation** (:func:`name_tokens`): any script is transliterated to Latin
-letters with ``anyascii`` (ISC licence), case and diacritics are folded, apostrophes
+letters with ``anyascii`` (ISC licence), except Arabic script, whose letters are
+written so the long vowels survive (alif ``a``, waw ``u``, yeh ``i``, ``w`` and ``y``
+at the start of a word), and each Han character or Hangul syllable is kept a word of
+its own (one syllable of a name); case and diacritics are folded, apostrophes
 are removed (*O'Neill* is one word, as is a Cyrillic name with a soft sign), and other
 punctuation becomes a space. For a person, honorifics, ranks and generational suffixes are
 dropped wherever they stand (``Dr``, ``Shaykh``, ``Haji``, ``Jr`` ...); for an
@@ -35,7 +38,8 @@ align with two or three adjacent tokens of the other name written as one word
 (*Abdelghaffar* with *Abdul Ghaffar*, *Jamaleddine* with *Jamal al Din*), at 0.97 of
 their similarity. A token pair scores its Jaro-Winkler similarity, at least 0.95 for
 equivalent given names, 0.88 when the phonetic keys agree and 0.86 when only the
-coarse keys of three letters or more do, 0.9 when one token is the other's initial,
+coarse keys of two letters or more do, 0.8 when one token of four letters or more
+ends the other (*Kader*, *Abdelkader*), 0.9 when one token is the other's initial,
 and 1 when equal; pairs under 0.7 are left unaligned. The name score is the weighted
 mean over aligned pairs, where each token left unaligned adds a share of its weight
 to the denominator: 0.35 for a token of the query, 0.2 for a token of the listed name
@@ -207,6 +211,14 @@ _LEGAL_FORMS: tuple[tuple[str, ...], ...] = tuple(
                 "s r o",
                 "ltda",
                 "cia",
+                "sa de cv",
+                "s a de c v",
+                "s de rl de cv",
+                "s de r l de c v",
+                "sal",
+                "s a l",
+                "dmcc",
+                "ptc",
                 "limited liability company",
                 "limited liability partnership",
                 "joint stock company",
@@ -256,11 +268,14 @@ _UNALIGNED_QUERY_COST = 0.35
 _UNALIGNED_LISTED_COST = 0.2
 # East Slavic patronymics: commonly left out of a name as given.
 _PATRONYMIC = re.compile(
-    r"^[a-z]{3,}(?:ovich|evich|yevich|ievich|ich|ovna|evna|yevna|ievna|ichna)$"
+    r"^[a-z]{3,}(?:ovich|evich|yevich|ievich|ich|ych|ovna|evna|yevna|ievna|ichna"
+    r"|ivna|auna|euna)$"
 )
 _MIN_ALIGNED = 0.7
 _PHONETIC_FLOOR = 0.88
 _COARSE_FLOOR = 0.86
+_SUFFIX_SCORE = 0.8
+_MIN_SUFFIX = 4
 _GIVEN_NAME_SCORE = 0.95
 _INITIAL_SCORE = 0.9
 _JOINED_DISCOUNT = 0.95
@@ -382,7 +397,16 @@ _GIVEN_NAME_GROUPS: tuple[tuple[str, ...], ...] = (
     ("natalya", "natalia", "nataliya", "natallia", "nataliia"),
     ("yelena", "elena", "olena", "alena", "alyona", "helena"),
     ("olga", "olha", "volha"),
-    ("yekaterina", "ekaterina", "kateryna", "katsiaryna", "katerina", "katarina"),
+    (
+        "yekaterina",
+        "ekaterina",
+        "kateryna",
+        "katsiaryna",
+        "katsyaryna",
+        "katerina",
+        "katarina",
+    ),
+    ("vyacheslav", "viacheslav", "viacheslau", "viachaslau", "vjaceslav"),
     ("irina", "iryna", "iryna"),
     ("svetlana", "sviatlana", "svitlana"),
     ("lyudmila", "ludmila", "liudmyla", "liudmila", "lyudmyla"),
@@ -405,7 +429,7 @@ _GIVEN_NAME_GROUPS: tuple[tuple[str, ...], ...] = (
 _GIVEN_NAMES = {name: group[0] for group in _GIVEN_NAME_GROUPS for name in group}
 _PATRONYMIC_SUFFIX = re.compile(
     r"^([a-z]{3,}?)(?:ievich|yevich|aevich|evich|ovich|avich|ovych|evych|ievna|"
-    r"yevna|aevna|evna|ovna|avna|ivna|ichna)$"
+    r"yevna|aevna|evna|ovna|avna|ivna|ichna|auna|euna)$"
 )
 
 _VOWELS = frozenset("aeiouy")
@@ -440,9 +464,63 @@ _SPELLING_RULES: tuple[tuple[str, str], ...] = (
 )
 
 
+# Arabic-script letters, written so the vowels they carry survive: anyascii drops
+# alif and writes waw and yeh as consonants, so "nwr" would never meet "Nur".
+_ARABIC = str.maketrans(
+    {
+        **dict.fromkeys("\u0621\u0640", ""),  # hamza, tatweel
+        **dict.fromkeys("\u0622\u0623\u0625\u0627\u0649\u0629\u0639", "a"),
+        "\u0624": "u",
+        "\u0626": "i",
+        "\u0628": "b",
+        "\u062a": "t",
+        "\u062b": "th",
+        "\u062c": "j",
+        "\u062d": "h",
+        "\u062e": "kh",
+        "\u062f": "d",
+        "\u0630": "dh",
+        "\u0631": "r",
+        "\u0632": "z",
+        "\u0633": "s",
+        "\u0634": "sh",
+        "\u0635": "s",
+        "\u0636": "d",
+        "\u0637": "t",
+        "\u0638": "z",
+        "\u063a": "gh",
+        "\u0641": "f",
+        "\u0642": "q",
+        "\u0643": "k",
+        "\u0644": "l",
+        "\u0645": "m",
+        "\u0646": "n",
+        "\u0647": "h",
+        "\u0648": "u",
+        "\u064a": "i",
+        "\u06cc": "i",  # Persian yeh
+        "\u06a9": "k",  # keheh
+        "\u06af": "g",
+        "\u067e": "p",
+        "\u0686": "ch",
+        "\u0698": "zh",
+        **dict.fromkeys(map(chr, range(0x064B, 0x0653)), ""),  # harakat
+    }
+)
+# Word-initial waw and yeh are consonants.
+_ARABIC_INITIAL = re.compile(r"(?<![\u0600-\u06ff])([\u0648\u064a\u06cc])")
+# A Han character or Hangul syllable is one syllable of a name: keep it a word.
+_SYLLABIC = re.compile(r"([\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3])")
+
+
 def _fold(value: str) -> list[str]:
-    latin = anyascii(unicodedata.normalize("NFKC", value)).casefold()
-    latin = _APOSTROPHES.sub("", latin)
+    value = unicodedata.normalize("NFKC", value)
+    value = _ARABIC_INITIAL.sub(
+        lambda m: "w" if m.group(1) == "\u0648" else "y", value
+    ).translate(_ARABIC)
+    value = _SYLLABIC.sub(r" \1 ", value)
+    latin = anyascii(value).casefold()
+    latin = _APOSTROPHES.sub("", latin).replace("&", " and ")
     return _NON_ALNUM.sub(" ", latin).split()
 
 
@@ -568,8 +646,11 @@ def _token_similarity(a: str, b: str) -> float:
         if pa == pb:
             return _PHONETIC_FLOOR
         ca = coarse_key(a)
-        if len(ca) >= 3 and ca == coarse_key(b):
+        if len(ca) >= 2 and ca == coarse_key(b):
             score = max(score, _COARSE_FLOOR)
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    if len(short) >= _MIN_SUFFIX and long.endswith(short):
+        score = max(score, _SUFFIX_SCORE)
     return score
 
 
@@ -594,8 +675,10 @@ class Comparison:
     alignment: the weighted share of each name's tokens that were aligned, the weakest
     aligned pair that is not a particle or patronymic, the heaviest token left
     unaligned on each side, the token counts, the share of aligned pairs that are
-    exact, the similarity of the two names written as one word, and whether one name
-    is the other's acronym.
+    exact, the similarity of the two names written as one word, whether one name is
+    the other's acronym, the letters (Indel similarity) and length of the weakest
+    pair, the mean similarity of the aligned pairs, and the weight of the rarest
+    aligned token.
     """
 
     score: float
@@ -610,6 +693,10 @@ class Comparison:
     joined: float
     aligned_weight: float
     acronym: bool
+    weakest_letters: float
+    weakest_length: int
+    mean_pair: float
+    rarest_aligned: float
 
     FEATURES: ClassVar[tuple[str, ...]] = (
         "score",
@@ -624,6 +711,10 @@ class Comparison:
         "joined",
         "aligned_weight",
         "acronym",
+        "weakest_letters",
+        "weakest_length",
+        "mean_pair",
+        "rarest_aligned",
     )
 
     def features(self) -> tuple[float, ...]:
@@ -641,10 +732,16 @@ class Comparison:
             self.joined,
             self.aligned_weight,
             float(self.acronym),
+            self.weakest_letters,
+            float(self.weakest_length),
+            self.mean_pair,
+            self.rarest_aligned,
         )
 
 
-_NOTHING = Comparison(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, False)
+_NOTHING = Comparison(
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, False, 0.0, 0, 0.0, 0.0
+)
 
 
 def compare(
@@ -680,7 +777,9 @@ def compare(
     used_q = [False] * len(query)
     used_c = [False] * len(candidate)
     numerator = denominator = 0.0
-    weakest = 1.0
+    weakest = weakest_letters = 1.0
+    weakest_length = 0
+    rarest = 0.0
     pairs = major_pairs = exact = 0
     for _, score, i, n, j, m in cells:
         if any(used_q[i : i + n]) or any(used_c[j : j + m]):
@@ -697,7 +796,12 @@ def compare(
         exact += score == 1.0
         if not all(minor(t) for t in (*q_part, *c_part)):
             major_pairs += 1
-            weakest = min(weakest, score)
+            rarest = max(rarest, *map(w, q_part), *map(w, c_part))
+            if score < weakest or major_pairs == 1:
+                a, b = "".join(q_part), "".join(c_part)
+                weakest = score
+                weakest_letters = Indel.normalized_similarity(a, b)
+                weakest_length = min(len(a), len(b))
     q_weights = [w(t) for t in query]
     c_weights = [w(t) for t in candidate]
     q_free = [x for x, used in zip(q_weights, used_q, strict=True) if not used]
@@ -730,6 +834,10 @@ def compare(
         joined=joined,
         aligned_weight=denominator,
         acronym=acronym,
+        weakest_letters=weakest_letters if major_pairs else 0.0,
+        weakest_length=weakest_length,
+        mean_pair=numerator / denominator if denominator else 0.0,
+        rarest_aligned=rarest,
     )
 
 
