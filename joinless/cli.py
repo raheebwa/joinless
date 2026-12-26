@@ -1364,8 +1364,15 @@ def _cmd_engine(args: argparse.Namespace) -> int:
     return run(args)
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from joinless.engine import server
+
+    return server.main(args)
+
+
 _COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
     "engine": _cmd_engine,
+    "serve": _cmd_serve,
     "resolve": _cmd_resolve,
     "compare": _cmd_compare,
     "doctor": _cmd_doctor,
@@ -1546,6 +1553,35 @@ def _add_engine_parsers(subparsers: Any) -> None:
     )
     score_parser.add_argument(
         "--out", type=Path, help="JSON Lines file to write (default: standard output)."
+    )
+
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="Run the self-hosted HTTP server (localhost by default).",
+        description=(
+            "Serve /v1/score, /v1/link, /v1/screen, /v1/model and /healthz over "
+            "HTTP. Makes no outbound network calls and sends no telemetry."
+        ),
+    )
+    serve_parser.add_argument("--model", type=Path, help="Fitted model file.")
+    serve_parser.add_argument(
+        "--watchlist",
+        type=Path,
+        action="append",
+        default=[],
+        help="Sanctions list file or directory for /v1/screen (repeatable).",
+    )
+    serve_parser.add_argument(
+        "--host", default="127.0.0.1", help="Address to bind (default: %(default)s)."
+    )
+    serve_parser.add_argument(
+        "--port", type=int, default=8080, help="Port to bind (default: %(default)s)."
+    )
+    serve_parser.add_argument(
+        "--max-body-bytes",
+        type=int,
+        default=10 * 1024 * 1024,
+        help="Largest request body accepted (default: %(default)s).",
     )
 
 
