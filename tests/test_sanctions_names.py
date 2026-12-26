@@ -10,9 +10,14 @@ from __future__ import annotations
 import pytest
 
 from joinless.engine.sanctions.names import (
+    acronyms,
+    as_acronym,
+    coarse_key,
+    compare,
     name_similarity,
     name_tokens,
     phonetic_key,
+    quick_similarity,
 )
 
 
@@ -94,6 +99,10 @@ def test_an_empty_name_has_no_tokens() -> None:
         ("philip", "filip"),
         ("tchernov", "chernov"),
         ("cesar", "sesar"),
+        ("quorum", "kvorum"),
+        ("petrou", "petrov"),
+        ("marshalau", "marshalov"),
+        ("shautsou", "shevtsov"),
     ],
 )
 def test_transliteration_variants_share_a_phonetic_key(a: str, b: str) -> None:
@@ -176,3 +185,112 @@ def test_token_weights_make_a_common_token_count_for_less() -> None:
     plain = name_similarity(q, c)
     weighted = name_similarity(q, c, weight=lambda t: 0.2 if t == "ali" else 1.0)
     assert weighted < plain
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("jong", "chong"),  # Korean romanisations
+        ("bak", "pak"),
+        ("haidukevich", "gaidukevich"),  # Belarusian and Ukrainian h, Russian g
+        ("tekhkrim", "techcrim"),  # kh and ch for the same sound
+        ("zabih", "sabih"),
+    ],
+)
+def test_voicing_and_romanisation_differences_share_a_coarse_key(
+    a: str, b: str
+) -> None:
+    assert coarse_key(a) == coarse_key(b)
+
+
+def test_unrelated_words_have_different_coarse_keys() -> None:
+    assert coarse_key("velloni") != coarse_key("osterhagen")
+    assert coarse_key("") == ""
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("aleh", "oleg"),
+        ("ihar", "igor"),
+        ("uladzimir", "vladimir"),
+        ("volodymyr", "vladimir"),
+        ("dzmitry", "dmitriy"),
+        ("siarhei", "sergey"),
+        ("mikalai", "nikolay"),
+        ("yauhen", "yevgeny"),
+        ("aliaksandr", "aleksandr"),
+        ("oleksandr", "alexander"),
+        ("yusuf", "youssef"),
+        ("ibrahim", "ebrahim"),
+    ],
+)
+def test_spellings_of_one_given_name_in_neighbouring_languages_score_high(
+    a: str, b: str
+) -> None:
+    assert name_similarity((a, "velloni"), (b, "velloni")) >= 0.95
+
+
+def test_a_patronymic_in_belarusian_and_russian_spelling_scores_high() -> None:
+    assert _sim("Aleh Uladzimiravich Petrou", "Oleg Vladimirovich Petrov") >= 0.9
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Haidar Abdelghaffar", "Haidar Abdul Ghaffar"),
+        ("Hassan Jamaleddine", "Hasan Jamal al Din"),
+        ("Lin Jing He", "Jinghe Lin"),
+        ("Zebih Ullah Vahap", "Zabihullah Wahab"),
+    ],
+)
+def test_a_compound_written_as_one_word_aligns_with_its_parts(a: str, b: str) -> None:
+    assert _sim(a, b) >= 0.88
+
+
+def test_korean_romanisations_of_one_name_score_high() -> None:
+    assert _sim("Jong Chol Ri", "Chong Chol Ri") >= 0.9
+
+
+def test_an_acronym_is_the_initials_of_a_name_with_and_without_minor_words() -> None:
+    assert acronyms(("national", "iranian", "oil")) == {"nio"}
+    assert acronyms(("party", "of", "the", "velloni")) == {"pv", "potv"}
+    assert acronyms(("velloni",)) == set()
+
+
+def test_a_query_that_is_a_listed_names_acronym_is_reported_as_such() -> None:
+    hit = compare(("vtc",), ("velloni", "trading", "cooperative"))
+    assert hit.acronym
+    assert not compare(("vtx",), ("velloni", "trading", "cooperative")).acronym
+    assert compare(("velloni", "trading", "cooperative"), ("vtc",)).acronym
+
+
+def test_a_comparison_reports_how_much_of_each_name_was_matched() -> None:
+    c = compare(name_tokens("Omar Faradi"), name_tokens("Omar Rashid Faradi"))
+    assert c.query_coverage == pytest.approx(1.0)
+    assert 0.0 < c.listed_coverage < 1.0
+    assert c.weakest_pair == pytest.approx(1.0)
+    assert c.score == name_similarity(
+        name_tokens("Omar Faradi"), name_tokens("Omar Rashid Faradi")
+    )
+    assert len(c.features()) == len(c.FEATURES)
+
+
+def test_an_empty_name_compares_as_nothing_matched() -> None:
+    c = compare((), ("tarek",))
+    assert c.score == 0.0
+    assert c.query_coverage == 0.0
+
+
+def test_initials_written_apart_are_read_as_an_acronym() -> None:
+    assert as_acronym(("v", "t", "c")) == "vtc"
+    assert as_acronym(("velloni", "trading")) is None
+    assert compare(("v", "t", "c"), ("velloni", "trading", "cooperative")).acronym
+
+
+def test_the_quick_similarity_ranks_like_the_full_one_on_plain_names() -> None:
+    q = name_tokens("Tarek Velloni")
+    assert quick_similarity(q, name_tokens("VELLONI, Tarek")) == pytest.approx(1.0)
+    assert quick_similarity(name_tokens("T Velloni"), q) >= 0.85
+    assert quick_similarity(q, name_tokens("Brigitta Osterhagen")) < 0.5
+    assert quick_similarity((), q) == 0.0
