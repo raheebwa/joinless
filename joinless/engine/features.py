@@ -55,9 +55,19 @@ fields are not looked for.
 cosine over the joined text minus the best cosine either record reaches with any
 *other* record of the opposite table, among the candidates blocking proposes for it. A
 pair that is not the best either record can do is rarely a match, however alike it
-reads; this is what tells a listing from its near-identical sibling. Context depends on
+reads; this is what tells a listing from its near-identical sibling. A record with no
+other candidate has no alternative, and its margin is unknown (NaN), not the pair's
+whole similarity: in a list of five records, the absence of a sibling says little.
+``min`` and ``max`` are over the sides whose margin is known. Context depends on
 the whole of both tables, so tables are always prepared whole. A record found in both
 tables under the same id with the same content is one record, not its own alternative.
+
+``all__context_alternatives_{min,max}``: how many other candidates the pair's two
+records had, the fewer and the more, and ``all__context_records_{min,max}``: how many
+records the smaller and the larger list held. A margin over many alternatives in a
+whole catalogue is strong evidence and a margin over none is no evidence; these let the
+classifier tell the two apart. :meth:`FeatureSpace.alone` re-reads rows as if each
+pair's lists held only its two records.
 """
 
 from __future__ import annotations
@@ -245,6 +255,21 @@ class _StringSide:
     word: sp.csr_matrix | None
     char: sp.csr_matrix | None
 
+    def subset(self, rows: Array) -> _StringSide:
+        """The same records' side, keeping only ``rows``, in that order."""
+        return _StringSide(
+            full=[self.full[k] for k in rows.tolist()],
+            code_sets=[self.code_sets[k] for k in rows.tolist()],
+            text=self.text[rows],
+            missing=self.missing[rows],
+            keys=self.keys[rows],
+            tokens=self.tokens[rows],
+            codes=self.codes[rows],
+            numbers=self.numbers[rows],
+            word=None if self.word is None else self.word[rows],
+            char=None if self.char is None else self.char[rows],
+        )
+
 
 class _Strings:
     """The comparisons for one string-valued field (or for all of them joined)."""
@@ -411,6 +436,9 @@ class _NumberSide:
     values: Array
     years: Array
 
+    def subset(self, rows: Array) -> _NumberSide:
+        return _NumberSide(self.values[rows], self.years[rows])
+
 
 class _Scalars:
     """Numbers and dates: a value per record, compared by difference."""
@@ -455,10 +483,17 @@ class _Scalars:
 
 @dataclass
 class _Context:
-    """Per record of each side, its two best similarities to the other side."""
+    """Per record of each side, its two best similarities to the other side.
+
+    ``count_left`` / ``count_right``: how many candidates each record has, and
+    ``pairs``: every candidate pair as ``left_row * len(right) + right_row``.
+    """
 
     left: dict[str, tuple[Array, Array]]
     right: dict[str, tuple[Array, Array]]
+    count_left: Array
+    count_right: Array
+    pairs: Array
 
 
 def _top_two(rows: Array, cols: Array, values: Array, n: int) -> tuple[Array, Array]:
@@ -476,8 +511,12 @@ def _top_two(rows: Array, cols: Array, values: Array, n: int) -> tuple[Array, Ar
 
 
 def _best_other(top: tuple[Array, Array], rows: Array, own: Array) -> Array:
+    """Each record's best similarity to a record other than ``own``; NaN if none."""
     best, where = top
-    return np.where(where[rows, 0] == own, best[rows, 1], best[rows, 0])
+    first = where[rows, 0] == own
+    value = np.where(first, best[rows, 1], best[rows, 0])
+    slot = np.where(first, where[rows, 1], where[rows, 0])
+    return np.where(slot >= 0, value, np.nan)
 
 
 @dataclass
@@ -489,6 +528,20 @@ class Prepared:
     ids: list[str]
     identity: list[str] | None = None
     contexts: list[tuple[Prepared, _Context]] = field(default_factory=list)
+
+    def subset(self, rows: Array) -> Prepared:
+        """A table of only the records at ``rows``, as if they had been prepared alone.
+
+        Its context is its own: a record's alternatives are only the records kept.
+        """
+        rows = np.asarray(rows, dtype=np.int64)
+        keep = rows.tolist()
+        return Prepared(
+            [side.subset(rows) for side in self.sides],
+            self.combined.subset(rows),
+            [self.ids[k] for k in keep],
+            None if self.identity is None else [self.identity[k] for k in keep],
+        )
 
 
 def _value(record: Record, key: str) -> object:
@@ -600,7 +653,13 @@ class FeatureSpace:
             np.asarray(a.ids, dtype=object)[li] == np.asarray(b.ids, dtype=object)[ri]
         ) & (ca.keys[li] == cb.keys[ri])
         li, ri = li[~itself], ri[~itself]
-        context = _Context({}, {})
+        context = _Context(
+            {},
+            {},
+            np.bincount(li, minlength=len(a.ids)),
+            np.bincount(ri, minlength=len(b.ids)),
+            np.unique(li * len(b.ids) + ri),
+        )
         for name, ma, mb in (("char", ca.char, cb.char), ("word", ca.word, cb.word)):
             if ma is not None and mb is not None:
                 values = _rowdot(ma, mb, li, ri)
@@ -613,7 +672,17 @@ class FeatureSpace:
         self, a: Prepared, b: Prepared, li: Array, ri: Array
     ) -> Column:
         context = self._context(a, b)
-        out: Column = []
+        # How many alternatives each record had: a margin over few is weak evidence.
+        candidate = np.isin(li * len(b.ids) + ri, context.pairs)
+        alt_left = context.count_left[li] - candidate
+        alt_right = context.count_right[ri] - candidate
+        sizes = np.ones(len(li))
+        out: Column = [
+            ("all__context_alternatives_min", np.minimum(alt_left, alt_right) * 1.0),
+            ("all__context_alternatives_max", np.maximum(alt_left, alt_right) * 1.0),
+            ("all__context_records_min", sizes * min(len(a.ids), len(b.ids))),
+            ("all__context_records_max", sizes * max(len(a.ids), len(b.ids))),
+        ]
         for name, top_left in context.left.items():
             matrix_a = a.combined.char if name == "char" else a.combined.word
             matrix_b = b.combined.char if name == "char" else b.combined.word
@@ -627,11 +696,11 @@ class FeatureSpace:
                 (f"all__context_{name}_right", _with_missing(right, missing)),
                 (
                     f"all__context_{name}_min",
-                    _with_missing(np.minimum(left, right), missing),
+                    _with_missing(np.fmin(left, right), missing),
                 ),
                 (
                     f"all__context_{name}_max",
-                    _with_missing(np.maximum(left, right), missing),
+                    _with_missing(np.fmax(left, right), missing),
                 ),
             ]
         return out
@@ -649,6 +718,20 @@ class FeatureSpace:
                 )
         out += self.combined.compute(a.combined, b.combined, li, ri)
         out += self._context_columns(a, b, li, ri)
+        return out
+
+    def alone(self, x: Array) -> Array:
+        """Rows of :meth:`compute` re-read as if each pair's tables held only its two
+        records: no alternatives, so no margins. Everything else is about the pair.
+        """
+        out = np.array(x, dtype=np.float64)
+        for k, name in enumerate(self.names):
+            if name.startswith(("all__context_char", "all__context_word")):
+                out[:, k] = np.nan
+            elif name.startswith("all__context_alternatives"):
+                out[:, k] = 0.0
+            elif name.startswith("all__context_records"):
+                out[:, k] = 1.0
         return out
 
     def compute(self, a: Prepared, b: Prepared, li: Array, ri: Array) -> Array:

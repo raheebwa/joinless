@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -12,7 +13,9 @@ from joinless.engine.features import FeatureSpace
 
 
 def _features(
-    schema: Schema, left: list[dict[str, object]], right: list[dict[str, object]]
+    schema: Schema,
+    left: Sequence[Mapping[str, object]],
+    right: Sequence[Mapping[str, object]],
 ) -> list[dict[str, float]]:
     space = FeatureSpace(schema).fit(left, right)
     a, b = space.prepare(left, "left"), space.prepare(right, "right")
@@ -219,19 +222,23 @@ def test_a_pair_beaten_by_a_closer_alternative_has_a_negative_margin() -> None:
     assert best["all__context_char_left"] > 0
     assert beaten["all__context_char_left"] < 0
     assert beaten["all__context_word_left"] < 0
-    # Each right record has only one left record, so nothing beats it there.
-    assert beaten["all__context_char_right"] > 0
+    # Each right record has only one left record: it has no alternative, and its
+    # margin is unknown rather than as large as a margin can be.
+    assert math.isnan(beaten["all__context_char_right"])
     assert beaten["all__context_char_min"] == beaten["all__context_char_left"]
-    assert beaten["all__context_char_max"] == beaten["all__context_char_right"]
+    assert beaten["all__context_char_max"] == beaten["all__context_char_left"]
 
 
 def test_a_record_is_not_its_own_alternative_when_a_table_meets_itself() -> None:
     table = [
         {"id": "a", "title": "Varokin compact camera AB-100 silver"},
         {"id": "b", "title": "Varokin compact camera AB-100 black"},
+        {"id": "c", "title": "Varokin compact router"},
     ]
     rows = _features(TITLE, table, [dict(r) for r in table])
-    assert _pair(rows, 2, 0, 1)["all__context_char_min"] > 0
+    pair = _pair(rows, 3, 0, 1)
+    assert pair["all__context_char_min"] > 0
+    assert pair["all__context_alternatives_min"] == 1
 
 
 def test_records_sharing_only_an_id_are_still_alternatives() -> None:
@@ -263,7 +270,7 @@ def test_one_prepared_table_met_with_two_others_keeps_their_contexts_apart() -> 
     fresh = space.compute(
         space.prepare(left, "left"), space.prepare(lonely, "right"), pair, pair
     )
-    assert after[0, column] == fresh[0, column] > 0
+    assert math.isnan(after[0, column]) and math.isnan(fresh[0, column])
 
 
 def test_the_neighbourhood_also_looks_at_names_alone() -> None:
@@ -283,3 +290,108 @@ def test_the_neighbourhood_also_looks_at_names_alone() -> None:
         space.prepare(left, "left"), space.prepare(right, "right"), top_k=1
     )
     assert {(0, 0), (1, 1)} <= set(zip(li.tolist(), ri.tolist(), strict=True))
+
+
+def test_a_pair_alone_in_its_lists_has_no_margin_rather_than_a_maximal_one() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": "a", "title": "Varokin compact camera 8GB silver"}],
+        [{"id": "x", "title": "Varokin compact camera 16GB silver"}],
+    )
+    margins = [v for k, v in row.items() if k.startswith("all__context_char")]
+    assert margins and all(math.isnan(v) for v in margins)
+    assert row["all__context_alternatives_min"] == 0
+    assert row["all__context_alternatives_max"] == 0
+
+
+def test_the_context_says_how_many_alternatives_each_record_had() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    right = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+        {"id": "z", "title": "Varokin compact camera AB-200"},
+    ]
+    rows = _features(TITLE, left, right)
+    # The left record has the two other right records; each right record has none.
+    assert rows[0]["all__context_alternatives_min"] == 0
+    assert rows[0]["all__context_alternatives_max"] == 2
+
+
+def test_a_record_with_no_candidate_at_all_has_no_margin() -> None:
+    space = FeatureSpace(TITLE).fit(
+        [{"id": "a", "title": "Varokin camera"}], [{"id": "x", "title": "Quilmet"}]
+    )
+    a = space.prepare([{"id": "a", "title": "Varokin camera"}], "left")
+    b = space.prepare(
+        [{"id": "x", "title": "Quilmet router"}, {"id": "y", "title": "Quilmet"}],
+        "right",
+    )
+    pair = np.zeros(1, dtype=np.int64)
+    row = dict(zip(space.names, space.compute(a, b, pair, pair)[0], strict=True))
+    assert math.isnan(row["all__context_char_left"])
+    assert row["all__context_alternatives_max"] == 0
+
+
+CATALOGUE = Schema([FieldSpec("title", kind="name"), FieldSpec("price", kind="number")])
+LEFT = [
+    {"id": f"l{k}", "title": f"Varokin {noun} AB-{k}00 {colour}", "price": 10 + k}
+    for k, (noun, colour) in enumerate(
+        [
+            ("camera", "silver"),
+            ("camera", "black"),
+            ("router", "white"),
+            ("drive", "silver"),
+            ("monitor", "black"),
+            ("camera", "blue"),
+        ]
+    )
+]
+RIGHT = [
+    {"id": f"r{k}", "title": t, "price": p}
+    for k, (t, p) in enumerate(
+        [
+            ("VAROKIN camera AB 100 silver", 10),
+            ("Varokin camera AB-100", 11),
+            ("Varokin router AB200 white", None),
+            ("Varokin drive AB-300", 13),
+            ("Quilmet monitor", 14),
+        ]
+    )
+]
+
+
+def test_a_sub_list_cut_from_prepared_tables_compares_as_if_prepared_alone() -> None:
+    space = FeatureSpace(CATALOGUE).fit(LEFT, RIGHT)
+    a, b = space.prepare(LEFT, "left"), space.prepare(RIGHT, "right")
+    keep_left, keep_right = np.array([5, 0, 3]), np.array([3, 1])
+    cut_a, cut_b = a.subset(keep_left), b.subset(keep_right)
+    alone_a = space.prepare([LEFT[k] for k in keep_left], "left")
+    alone_b = space.prepare([RIGHT[k] for k in keep_right], "right")
+    li = np.repeat(np.arange(3), 2)
+    ri = np.tile(np.arange(2), 3)
+    cut = space.compute(cut_a, cut_b, li, ri)
+    alone = space.compute(alone_a, alone_b, li, ri)
+    assert cut.shape == alone.shape
+    assert np.allclose(cut, alone, equal_nan=True)
+    # The whole tables are untouched by the cut: their context is their own.
+    whole = space.compute(a, b, keep_left[li], keep_right[ri])
+    assert not np.allclose(whole, cut, equal_nan=True)
+
+
+def test_a_pair_read_alone_is_as_if_its_tables_held_only_its_two_records() -> None:
+    space = FeatureSpace(CATALOGUE).fit(LEFT, RIGHT)
+    a, b = space.prepare(LEFT, "left"), space.prepare(RIGHT, "right")
+    li, ri = np.array([0, 1, 2, 5]), np.array([0, 1, 2, 0])
+    read_alone = space.alone(space.compute(a, b, li, ri))
+    for k, (i, j) in enumerate(zip(li, ri, strict=True)):
+        pair = np.zeros(1, dtype=np.int64)
+        alone = space.compute(
+            a.subset(np.array([i])), b.subset(np.array([j])), pair, pair
+        )
+        assert np.allclose(read_alone[k], alone[0], equal_nan=True)
+
+
+def test_the_context_says_how_many_records_each_list_held() -> None:
+    rows = _features(CATALOGUE, LEFT, RIGHT[:2])
+    assert {r["all__context_records_min"] for r in rows} == {2}
+    assert {r["all__context_records_max"] for r in rows} == {6}

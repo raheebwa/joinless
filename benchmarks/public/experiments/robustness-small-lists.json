@@ -1,0 +1,1734 @@
+{
+ "python": "3.13.18",
+ "machine": "x86_64",
+ "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+ "note": "run_small_lists.py, seed 0; 'base' is commit 8424551 (version 2), 'final' is this branch. Flattened Abt-Buy uses all 1916 validation pairs, the others 1000 sampled.",
+ "results": {
+  "baseflat/abt-buy": {
+   "benchmark": "abt-buy",
+   "flatten": true,
+   "seed": 0,
+   "known_entities": false,
+   "pairs": 1916,
+   "thresholds": {
+    "low": 0.5,
+    "forced": 0.5,
+    "high": 0.5
+   },
+   "mean_abs_diff": 0.11046883353185048,
+   "mean_abs_diff_matches": 0.02900872252799693,
+   "mean_abs_diff_non_matches": 0.120282156845765,
+   "f1_full_crossfit": 0.9627791563275434,
+   "f1_full": 0.9653465346534653,
+   "f1_small": 0.7065026362038664,
+   "answer_changed": 0.0861169102296451,
+   "seconds": {
+    "fit": 4.0,
+    "small": 76.8
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.857,
+     "answer": "match",
+     "linked": "non-match"
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.963,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.032,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.032,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "finalflat/abt-buy": {
+   "benchmark": "abt-buy",
+   "flatten": true,
+   "seed": 0,
+   "known_entities": false,
+   "pairs": 1916,
+   "thresholds": {
+    "low": 0.8636363636363636,
+    "forced": 0.8636363636363636,
+    "high": 0.8636363636363636
+   },
+   "short_thresholds": {
+    "low": 0.38461538461538464,
+    "forced": 0.38461538461538464,
+    "high": 0.8333333333333334
+   },
+   "mean_abs_diff": 0.024188339855279323,
+   "mean_abs_diff_matches": 0.09566388074496687,
+   "mean_abs_diff_non_matches": 0.01557783609897778,
+   "f1_full_crossfit": 0.9627791563275434,
+   "full": {
+    "f1": 0.9653465346534653,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.9926931106471816
+   },
+   "small": {
+    "f1": 0.9077669902912622,
+    "unsure_share": 0.03183716075156573,
+    "answered_accuracy": 0.9892183288409704
+   },
+   "answer_changed": 0.037056367432150315,
+   "seconds": {
+    "fit": 9.1,
+    "small": 53.9
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.314,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.03,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.022,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    }
+   ]
+  },
+  "base/abt-buy": {
+   "benchmark": "abt-buy",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.5,
+    "forced": 0.5,
+    "high": 0.5
+   },
+   "short_thresholds": null,
+   "mean_abs_diff": 0.09115409600628852,
+   "mean_abs_diff_matches": 0.011337868480725622,
+   "mean_abs_diff_non_matches": 0.10061776504175796,
+   "f1_full_crossfit": 0.9576059850374065,
+   "full": {
+    "f1": 0.9665071770334929,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.993
+   },
+   "small": {
+    "f1": 0.7132867132867133,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.918
+   },
+   "answer_changed": 0.077,
+   "seconds": {
+    "fit": 7.9,
+    "small": 40.3
+   },
+   "demo": [
+    {
+     "pair": "a1-b1",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b2",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b1",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b2",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b1",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "base/amazon-google": {
+   "benchmark": "amazon-google",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.4918032786885246,
+    "forced": 0.4918032786885246,
+    "high": 1.0
+   },
+   "short_thresholds": null,
+   "mean_abs_diff": 0.05076633250679705,
+   "mean_abs_diff_matches": 0.07287218854761396,
+   "mean_abs_diff_non_matches": 0.0482004742163451,
+   "f1_full_crossfit": 0.8049792531120332,
+   "full": {
+    "f1": 0.8490566037735849,
+    "unsure_share": 0.08099999999999996,
+    "answered_accuracy": 0.984766050054407
+   },
+   "small": {
+    "f1": 0.7569721115537849,
+    "unsure_share": 0.11099999999999999,
+    "answered_accuracy": 0.9887514060742407
+   },
+   "answer_changed": 0.052,
+   "seconds": {
+    "fit": 9.0,
+    "small": 28.0
+   },
+   "demo": [
+    {
+     "pair": "a1-b1",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b5",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b2",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b5",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b1",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b2",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b6",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b1",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b5",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.045,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "base/walmart-amazon": {
+   "benchmark": "walmart-amazon",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.5,
+    "forced": 0.5,
+    "high": 0.8
+   },
+   "short_thresholds": null,
+   "mean_abs_diff": 0.04211241287716319,
+   "mean_abs_diff_matches": 0.040049846299462115,
+   "mean_abs_diff_non_matches": 0.04233650547651431,
+   "f1_full_crossfit": 0.8779220779220779,
+   "full": {
+    "f1": 0.8923076923076924,
+    "unsure_share": 0.026000000000000023,
+    "answered_accuracy": 0.9887063655030801
+   },
+   "small": {
+    "f1": 0.821917808219178,
+    "unsure_share": 0.04300000000000004,
+    "answered_accuracy": 0.9905956112852664
+   },
+   "answer_changed": 0.031,
+   "seconds": {
+    "fit": 31.8,
+    "small": 83.2
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "base/dblp-scholar": {
+   "benchmark": "dblp-scholar",
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/robust/base/joinless/__init__.py",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": false,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.5,
+    "forced": 0.5,
+    "high": 0.6666666666666666
+   },
+   "short_thresholds": null,
+   "mean_abs_diff": 0.011658420081742296,
+   "mean_abs_diff_matches": 0.021325828089005374,
+   "mean_abs_diff_non_matches": 0.009579281300107344,
+   "f1_full_crossfit": 0.955785512699906,
+   "full": {
+    "f1": 0.9212827988338192,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.973
+   },
+   "small": {
+    "f1": 0.9195402298850575,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.972
+   },
+   "answer_changed": 0.007,
+   "seconds": {
+    "fit": 93.7,
+    "small": 121.8
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "base/wdc-products": {
+   "benchmark": "wdc-products",
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/robust/base/joinless/__init__.py",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.2,
+    "forced": 0.3953488372093023,
+    "high": 1.0
+   },
+   "short_thresholds": null,
+   "mean_abs_diff": 0.016270147534013946,
+   "mean_abs_diff_matches": 0.04281899783311549,
+   "mean_abs_diff_non_matches": 0.013221617343593145,
+   "f1_full_crossfit": 0.7055393586005831,
+   "full": {
+    "f1": 0.7121951219512195,
+    "unsure_share": 0.132,
+    "answered_accuracy": 0.978110599078341
+   },
+   "small": {
+    "f1": 0.6756756756756757,
+    "unsure_share": 0.15200000000000002,
+    "answered_accuracy": 0.9787735849056604
+   },
+   "answer_changed": 0.028,
+   "seconds": {
+    "fit": 48.7,
+    "small": 176.5
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "final/abt-buy": {
+   "benchmark": "abt-buy",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.5854962516561912,
+    "forced": 0.5854962516561912,
+    "high": 0.5854962516561912
+   },
+   "short_thresholds": {
+    "low": 0.3333333333333333,
+    "forced": 0.3333333333333333,
+    "high": 0.9411764705882353
+   },
+   "mean_abs_diff": 0.012499745706161086,
+   "mean_abs_diff_matches": 0.03390457910506566,
+   "mean_abs_diff_non_matches": 0.009961812439624301,
+   "f1_full_crossfit": 0.96,
+   "full": {
+    "f1": 0.9758454106280193,
+    "unsure_share": 0.0,
+    "answered_accuracy": 0.995
+   },
+   "small": {
+    "f1": 0.9400921658986175,
+    "unsure_share": 0.014000000000000012,
+    "answered_accuracy": 0.9949290060851927
+   },
+   "answer_changed": 0.016,
+   "seconds": {
+    "fit": 16.0,
+    "small": 39.4
+   },
+   "demo": [
+    {
+     "pair": "a1-b1",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a1-b5",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b2",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b5",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b1",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b2",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a3-b6",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b1",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b5",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.769,
+     "answer": "unsure",
+     "linked": null
+    }
+   ]
+  },
+  "final/amazon-google": {
+   "benchmark": "amazon-google",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.3333333333333333,
+    "forced": 0.3333333333333333,
+    "high": 0.9839729924781083
+   },
+   "short_thresholds": {
+    "low": 0.30303030303030304,
+    "forced": 0.44642857142857145,
+    "high": 1.0
+   },
+   "mean_abs_diff": 0.022774764409248145,
+   "mean_abs_diff_matches": 0.0915039530350575,
+   "mean_abs_diff_non_matches": 0.014797269300895272,
+   "f1_full_crossfit": 0.7824267782426778,
+   "full": {
+    "f1": 0.8465116279069768,
+    "unsure_share": 0.08399999999999996,
+    "answered_accuracy": 0.9858078602620087
+   },
+   "small": {
+    "f1": 0.8333333333333334,
+    "unsure_share": 0.10499999999999998,
+    "answered_accuracy": 0.9843575418994414
+   },
+   "answer_changed": 0.039,
+   "seconds": {
+    "fit": 20.6,
+    "small": 29.7
+   },
+   "demo": [
+    {
+     "pair": "a1-b1",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b5",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b2",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b5",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b1",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b2",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b6",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b1",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b5",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.219,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "final/walmart-amazon": {
+   "benchmark": "walmart-amazon",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.3,
+    "forced": 0.3,
+    "high": 0.8980373552415871
+   },
+   "short_thresholds": {
+    "low": 0.5468557281502044,
+    "forced": 0.5468557281502044,
+    "high": 0.75
+   },
+   "mean_abs_diff": 0.01414890133052652,
+   "mean_abs_diff_matches": 0.03386707938013887,
+   "mean_abs_diff_non_matches": 0.012006571564604112,
+   "f1_full_crossfit": 0.8779220779220779,
+   "full": {
+    "f1": 0.8866995073891626,
+    "unsure_share": 0.03600000000000003,
+    "answered_accuracy": 0.991701244813278
+   },
+   "small": {
+    "f1": 0.9222797927461139,
+    "unsure_share": 0.02300000000000002,
+    "answered_accuracy": 0.9907881269191402
+   },
+   "answer_changed": 0.013,
+   "seconds": {
+    "fit": 68.7,
+    "small": 113.2
+   },
+   "demo": [
+    {
+     "pair": "a1-b1",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b2",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b1",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b2",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b1",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "final/dblp-scholar": {
+   "benchmark": "dblp-scholar",
+   "joinless": "/home/user/joinless/.claude/worktrees/agent-a8187ff00dbe01df3/joinless/__init__.py",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.38461538461538464,
+    "forced": 0.38461538461538464,
+    "high": 0.7222222222222222
+   },
+   "short_thresholds": {
+    "low": 0.5833333333333334,
+    "forced": 0.5833333333333334,
+    "high": 0.6323529411764706
+   },
+   "mean_abs_diff": 0.007965179679318205,
+   "mean_abs_diff_matches": 0.028048585458429635,
+   "mean_abs_diff_non_matches": 0.00364590528939995,
+   "f1_full_crossfit": 0.9587873045949786,
+   "full": {
+    "f1": 0.9367816091954023,
+    "unsure_share": 0.0050000000000000044,
+    "answered_accuracy": 0.9809045226130654
+   },
+   "small": {
+    "f1": 0.9510086455331412,
+    "unsure_share": 0.009000000000000008,
+    "answered_accuracy": 0.9838546922300706
+   },
+   "answer_changed": 0.014,
+   "seconds": {
+    "fit": 266.7,
+    "small": 293.0
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.0,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  },
+  "final/wdc-products": {
+   "benchmark": "wdc-products",
+   "joinless": "/home/user/joinless/.claude/worktrees/agent-a8187ff00dbe01df3/joinless/__init__.py",
+   "flatten": false,
+   "seed": 0,
+   "known_entities": true,
+   "pairs": 1000,
+   "thresholds": {
+    "low": 0.2,
+    "forced": 0.325,
+    "high": 0.9905016018530299
+   },
+   "short_thresholds": {
+    "low": 0.25236593059936907,
+    "forced": 0.36277436745350494,
+    "high": 0.9712112085275768
+   },
+   "mean_abs_diff": 0.02235904960721826,
+   "mean_abs_diff_matches": 0.0635744202990071,
+   "mean_abs_diff_non_matches": 0.01762640392020126,
+   "f1_full_crossfit": 0.7055393586005831,
+   "full": {
+    "f1": 0.7121951219512195,
+    "unsure_share": 0.132,
+    "answered_accuracy": 0.978110599078341
+   },
+   "small": {
+    "f1": 0.6893203883495146,
+    "unsure_share": 0.139,
+    "answered_accuracy": 0.9802555168408827
+   },
+   "answer_changed": 0.029,
+   "seconds": {
+    "fit": 139.8,
+    "small": 175.0
+   },
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.003,
+     "answer": "non-match",
+     "linked": null
+    }
+   ]
+  }
+ },
+ "amazon_google_extra_seeds": {
+  "base": [
+   {
+    "seed": 3,
+    "valid_crossfit_f1": 0.7787610619469026
+   },
+   {
+    "seed": 4,
+    "valid_crossfit_f1": 0.7574468085106383
+   },
+   {
+    "seed": 5,
+    "valid_crossfit_f1": 0.7722342733188721
+   },
+   {
+    "seed": 6,
+    "valid_crossfit_f1": 0.7829787234042553
+   },
+   {
+    "seed": 7,
+    "valid_crossfit_f1": 0.7629310344827587
+   }
+  ],
+  "after": [
+   {
+    "seed": 3,
+    "valid_crossfit_f1": 0.7747368421052632
+   },
+   {
+    "seed": 4,
+    "valid_crossfit_f1": 0.773784355179704
+   },
+   {
+    "seed": 5,
+    "valid_crossfit_f1": 0.7672413793103449
+   },
+   {
+    "seed": 6,
+    "valid_crossfit_f1": 0.7705263157894737
+   },
+   {
+    "seed": 7,
+    "valid_crossfit_f1": 0.7848101265822784
+   }
+  ]
+ }
+}

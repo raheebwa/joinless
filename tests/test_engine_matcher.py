@@ -5,12 +5,20 @@ from __future__ import annotations
 
 import copy
 import math
+import random
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 import pytest
-from _engine_catalogue import Catalogue, Listings, build_catalogue, build_listings
+from _engine_catalogue import (
+    Catalogue,
+    Listings,
+    Variants,
+    build_catalogue,
+    build_listings,
+    build_variants,
+)
 
 from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
 from joinless.engine.blocking import blocking_recall
@@ -133,7 +141,8 @@ def test_without_the_one_to_one_rule_a_record_may_link_to_several(
         {"id": "r2", "title": "Varokin AB-123 compact camera 500GB"},
     ]
     links = fitted.link(left, right, one_to_one=False)
-    assert len([s for s in links if s.decision is Decision.MATCH]) == 2
+    kept = [s for s in links if s.decision is not Decision.NON_MATCH]
+    assert {s.right_id for s in kept} == {"r1", "r2"}
 
 
 def test_large_conflict_groups_are_resolved_greedily_with_the_same_guarantee(
@@ -513,3 +522,94 @@ def test_without_label_memory_the_fit_does_not_depend_on_the_seed() -> None:
         for seed in (0, 1)
     ]
     assert scores[0] == scores[1]
+
+
+@pytest.fixture(scope="module")
+def variants() -> Variants:
+    return build_variants()
+
+
+@pytest.fixture(scope="module")
+def flat(variants: Variants) -> Matcher:
+    matcher = Matcher(Schema([FieldSpec("record", kind="text")]), known_entities=False)
+    return matcher.fit(variants.left, variants.right, variants.train, variants.valid)
+
+
+def _in_short_lists(
+    matcher: Matcher, variants: Variants, *, without_matches: bool, seed: int = 0
+) -> list[ScoredPair]:
+    """Each test pair scored in lists of itself and three random other listings."""
+    rng = random.Random(seed)
+    left = {str(r["id"]): r for r in variants.left}
+    right = {str(r["id"]): r for r in variants.right}
+    out = []
+    for lid, rid, _ in variants.test:
+        # The match of each record is "R<n>" for "L<n>" and the other way round.
+        away = {lid, rid, "R" + lid[1:], "L" + rid[1:]} if without_matches else set()
+        others_left = rng.sample(sorted(set(left) - away - {lid}), 3)
+        others_right = rng.sample(sorted(set(right) - away - {rid}), 3)
+        out += matcher.score_pairs(
+            [left[lid], *(left[k] for k in others_left)],
+            [right[rid], *(right[k] for k in others_right)],
+            [(lid, rid)],
+        )
+    return out
+
+
+def test_a_sibling_alone_in_a_short_list_is_not_taken_for_its_match(
+    variants: Variants, flat: Matcher
+) -> None:
+    scored = _in_short_lists(flat, variants, without_matches=True)
+    siblings = [s for s, (_, _, y) in zip(scored, variants.test, strict=True) if not y]
+    mistaken = sum(s.forced_label for s in siblings)
+    assert mistaken <= 0.1 * len(siblings)
+
+
+def test_a_pair_scores_about_the_same_in_a_short_list_as_in_whole_tables(
+    variants: Variants, flat: Matcher
+) -> None:
+    whole = flat.score_pairs(variants.left, variants.right, variants.test)
+    short = _in_short_lists(flat, variants, without_matches=False)
+    gaps = [
+        abs(s.probability - t.probability) for s, t in zip(whole, short, strict=True)
+    ]
+    assert sum(gaps) / len(gaps) <= 0.1
+
+
+def test_without_short_list_training_a_sibling_alone_is_taken_for_its_match(
+    variants: Variants, flat: Matcher
+) -> None:
+    unprepared = Matcher(
+        Schema([FieldSpec("record", kind="text")]), known_entities=False, short_lists=0
+    ).fit(variants.left, variants.right, variants.train, variants.valid)
+
+    def mistaken(matcher: Matcher) -> int:
+        scored = _in_short_lists(matcher, variants, without_matches=True)
+        return sum(
+            s.forced_label
+            for s, (_, _, y) in zip(scored, variants.test, strict=True)
+            if not y
+        )
+
+    assert mistaken(unprepared) > 2 * mistaken(flat) + 10
+
+
+def test_a_negative_share_of_short_lists_is_refused() -> None:
+    with pytest.raises(ValueError, match="short_lists"):
+        Matcher(Schema([FieldSpec("record", kind="text")]), short_lists=-1)
+
+
+def test_every_probability_rests_on_enough_validation_pairs(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    scored = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.valid)
+    support = Counter(round(s.probability, 9) for s in scored)
+    assert min(support.values()) >= fitted.min_calibration_points
+
+
+def test_a_validation_set_with_a_single_match_still_fits(catalogue: Catalogue) -> None:
+    (first,) = [p for p in catalogue.valid if p[2]][:1]
+    valid = [first, *(p for p in catalogue.valid if not p[2])]
+    matcher = Matcher(Schema.infer(catalogue.left, catalogue.right), short_lists=0)
+    matcher.fit(catalogue.left, catalogue.right, catalogue.train, valid)
+    assert matcher.thresholds.forced <= 1
