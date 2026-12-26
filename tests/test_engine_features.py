@@ -219,19 +219,23 @@ def test_a_pair_beaten_by_a_closer_alternative_has_a_negative_margin() -> None:
     assert best["all__context_char_left"] > 0
     assert beaten["all__context_char_left"] < 0
     assert beaten["all__context_word_left"] < 0
-    # Each right record has only one left record, so nothing beats it there.
-    assert beaten["all__context_char_right"] > 0
+    # Each right record has only one left record: it has no alternative, and its
+    # margin is unknown rather than as large as a margin can be.
+    assert math.isnan(beaten["all__context_char_right"])
     assert beaten["all__context_char_min"] == beaten["all__context_char_left"]
-    assert beaten["all__context_char_max"] == beaten["all__context_char_right"]
+    assert beaten["all__context_char_max"] == beaten["all__context_char_left"]
 
 
 def test_a_record_is_not_its_own_alternative_when_a_table_meets_itself() -> None:
     table = [
         {"id": "a", "title": "Varokin compact camera AB-100 silver"},
         {"id": "b", "title": "Varokin compact camera AB-100 black"},
+        {"id": "c", "title": "Varokin compact router"},
     ]
     rows = _features(TITLE, table, [dict(r) for r in table])
-    assert _pair(rows, 2, 0, 1)["all__context_char_min"] > 0
+    pair = _pair(rows, 3, 0, 1)
+    assert pair["all__context_char_min"] > 0
+    assert pair["all__context_alternatives_min"] == 1
 
 
 def test_records_sharing_only_an_id_are_still_alternatives() -> None:
@@ -263,7 +267,7 @@ def test_one_prepared_table_met_with_two_others_keeps_their_contexts_apart() -> 
     fresh = space.compute(
         space.prepare(left, "left"), space.prepare(lonely, "right"), pair, pair
     )
-    assert after[0, column] == fresh[0, column] > 0
+    assert math.isnan(after[0, column]) and math.isnan(fresh[0, column])
 
 
 def test_the_neighbourhood_also_looks_at_names_alone() -> None:
@@ -283,6 +287,46 @@ def test_the_neighbourhood_also_looks_at_names_alone() -> None:
         space.prepare(left, "left"), space.prepare(right, "right"), top_k=1
     )
     assert {(0, 0), (1, 1)} <= set(zip(li.tolist(), ri.tolist(), strict=True))
+
+
+def test_a_pair_alone_in_its_lists_has_no_margin_rather_than_a_maximal_one() -> None:
+    (row,) = _features(
+        TITLE,
+        [{"id": "a", "title": "Varokin compact camera 8GB silver"}],
+        [{"id": "x", "title": "Varokin compact camera 16GB silver"}],
+    )
+    margins = [v for k, v in row.items() if k.startswith("all__context_char")]
+    assert margins and all(math.isnan(v) for v in margins)
+    assert row["all__context_alternatives_min"] == 0
+    assert row["all__context_alternatives_max"] == 0
+
+
+def test_the_context_says_how_many_alternatives_each_record_had() -> None:
+    left = [{"id": "a", "title": "Varokin compact camera AB-100 silver"}]
+    right = [
+        {"id": "x", "title": "Varokin compact camera AB-100 silver"},
+        {"id": "y", "title": "Varokin compact camera AB-100"},
+        {"id": "z", "title": "Varokin compact camera AB-200"},
+    ]
+    rows = _features(TITLE, left, right)
+    # The left record has the two other right records; each right record has none.
+    assert rows[0]["all__context_alternatives_min"] == 0
+    assert rows[0]["all__context_alternatives_max"] == 2
+
+
+def test_a_record_with_no_candidate_at_all_has_no_margin() -> None:
+    space = FeatureSpace(TITLE).fit(
+        [{"id": "a", "title": "Varokin camera"}], [{"id": "x", "title": "Quilmet"}]
+    )
+    a = space.prepare([{"id": "a", "title": "Varokin camera"}], "left")
+    b = space.prepare(
+        [{"id": "x", "title": "Quilmet router"}, {"id": "y", "title": "Quilmet"}],
+        "right",
+    )
+    pair = np.zeros(1, dtype=np.int64)
+    row = dict(zip(space.names, space.compute(a, b, pair, pair)[0], strict=True))
+    assert math.isnan(row["all__context_char_left"])
+    assert row["all__context_alternatives_max"] == 0
 
 
 CATALOGUE = Schema([FieldSpec("title", kind="name"), FieldSpec("price", kind="number")])
