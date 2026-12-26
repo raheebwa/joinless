@@ -404,3 +404,19 @@ def test_without_short_list_training_a_sibling_alone_is_taken_for_its_match(
 def test_a_negative_share_of_short_lists_is_refused() -> None:
     with pytest.raises(ValueError, match="short_lists"):
         Matcher(Schema([FieldSpec("record", kind="text")]), short_lists=-1)
+
+
+def test_every_probability_rests_on_enough_validation_pairs(
+    catalogue: Catalogue, fitted: Matcher
+) -> None:
+    scored = fitted.score_pairs(catalogue.left, catalogue.right, catalogue.valid)
+    support = Counter(round(s.probability, 9) for s in scored)
+    assert min(support.values()) >= fitted.min_calibration_points
+
+
+def test_a_validation_set_with_a_single_match_still_fits(catalogue: Catalogue) -> None:
+    (first,) = [p for p in catalogue.valid if p[2]][:1]
+    valid = [first, *(p for p in catalogue.valid if not p[2])]
+    matcher = Matcher(Schema.infer(catalogue.left, catalogue.right), short_lists=0)
+    matcher.fit(catalogue.left, catalogue.right, catalogue.train, valid)
+    assert matcher.thresholds.forced <= 1

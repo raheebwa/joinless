@@ -2,9 +2,13 @@
 """The matcher: fit on labelled pairs, then score pairs or link whole tables.
 
 ``fit`` learns a gradient-boosted classifier over the pair features of
-:mod:`joinless.engine.features` on the training pairs, calibrates its scores with
-isotonic regression on the validation pairs, and fits the three-answer thresholds of
-:mod:`joinless.engine.thresholds` on the same calibrated validation scores. Test pairs
+:mod:`joinless.engine.features` on the training pairs, calibrates its scores on the
+validation pairs with isotonic regression whose every step rests on at least
+``min_calibration_points`` pairs (:mod:`joinless.engine.calibration`), and fits the
+three-answer thresholds of :mod:`joinless.engine.thresholds` on calibrated validation
+scores. Those are cross-fitted (``calibration_folds``): each validation pair is
+calibrated by a map fitted on the other folds, so the thresholds stand on the
+probabilities pairs get when unseen, not on a map that has memorised them. Test pairs
 are never seen.
 
 With ``known_entities`` (by default, when it ranks the validation pairs better) the
@@ -45,10 +49,11 @@ from typing import Any
 
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import average_precision_score
+from sklearn.model_selection import StratifiedKFold
 
 from joinless.engine import assign
+from joinless.engine.calibration import Calibrator
 from joinless.engine.features import FeatureSpace, Prepared
 from joinless.engine.memory import KnownEntities, Memory, Side
 from joinless.engine.schema import Schema
@@ -123,6 +128,8 @@ class Matcher:
         known_entities: bool | None = None,
         short_lists: float = 1.0,
         short_list_sizes: tuple[int, int] = (2, 2000),
+        min_calibration_points: int = 10,
+        calibration_folds: int = 5,
         random_state: int = 0,
     ) -> None:
         self.schema = schema
@@ -142,13 +149,15 @@ class Matcher:
             raise ValueError("short_lists must not be negative")
         self.short_lists = short_lists
         self.short_list_sizes = short_list_sizes
+        self.min_calibration_points = min_calibration_points
+        self.calibration_folds = calibration_folds
         self.random_state = random_state
         self.entities: KnownEntities | None = None
         self.memory: Memory | None = None
         self.selection: tuple[float, float] | None = None
         self.features: FeatureSpace | None = None
         self.classifier: HistGradientBoostingClassifier | None = None
-        self.calibrator: IsotonicRegression | None = None
+        self.calibrator: Calibrator | None = None
         self.short: _Regime | None = None
         self.full_context = 0
         self.columns: Array | None = None
@@ -211,11 +220,7 @@ class Matcher:
                 classifier, raw = remembering, recalled
                 self.entities, self.memory = entities, memory
                 known_train, known_valid = known, known_v
-        calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
-        calibrator.fit(raw, y_valid)
-        self._thresholds = Thresholds.fit(
-            calibrator.predict(raw), y_valid, target_precision=self.target_precision
-        )
+        calibrator, self._thresholds = self._calibrate(raw, y_valid)
         self.features, self.classifier, self.calibrator = (
             features,
             classifier,
@@ -266,15 +271,32 @@ class Matcher:
             x_check = np.column_stack([x_check, known_valid[of_check]])
         classifier = HistGradientBoostingClassifier(**self.classifier_params)
         classifier.fit(x_fit, y_train[rows])
-        calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
         raw = classifier.predict_proba(x_check)[:, 1]
-        calibrator.fit(raw, y_valid[of_check])
-        thresholds = Thresholds.fit(
-            calibrator.predict(raw),
-            y_valid[of_check],
-            target_precision=self.target_precision,
-        )
+        calibrator, thresholds = self._calibrate(raw, y_valid[of_check])
         return _Regime(classifier, calibrator, thresholds, None)
+
+    def _calibrate(self, raw: Array, labels: Array) -> tuple[Calibrator, Thresholds]:
+        """A calibration of ``raw`` on ``labels``, and thresholds fitted out of fold.
+
+        Calibrated in-sample, nearly separable validation pairs look perfectly
+        separated and all three thresholds can land on one step. Each pair is instead
+        calibrated by a map fitted on the other folds, the probability it would have
+        got had it not been seen, and the thresholds are fitted on those.
+        """
+        calibrator = Calibrator(self.min_calibration_points).fit(raw, labels)
+        folds = min(self.calibration_folds, int(labels.sum()), int((1 - labels).sum()))
+        honest = calibrator.predict(raw)
+        if folds >= 2:
+            split = StratifiedKFold(folds, shuffle=True, random_state=self.random_state)
+            for fit, held in split.split(raw, labels):
+                fold = Calibrator(self.min_calibration_points).fit(
+                    raw[fit], labels[fit]
+                )
+                honest[held] = fold.predict(raw[held])
+        thresholds = Thresholds.fit(
+            honest, labels, target_precision=self.target_precision
+        )
+        return calibrator, thresholds
 
     @staticmethod
     def _rows(
@@ -383,9 +405,7 @@ class Matcher:
 
     def _fitted(
         self,
-    ) -> tuple[
-        FeatureSpace, HistGradientBoostingClassifier, IsotonicRegression, Thresholds
-    ]:
+    ) -> tuple[FeatureSpace, HistGradientBoostingClassifier, Calibrator, Thresholds]:
         if (
             self.features is None
             or self.classifier is None
