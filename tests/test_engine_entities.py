@@ -149,3 +149,13 @@ def test_a_record_with_no_identity_text_is_still_scored() -> None:
     table.append({"id": "blank", "title": None, "note": None})
     (row,) = _ask(classifier, table, [("blank", "n1")])
     assert np.isfinite(list(row.values())).all()
+
+
+def test_the_classifier_keeps_a_bounded_number_of_weights_per_entity() -> None:
+    # One weight per entity and per n-gram: on large lists an unbounded vocabulary
+    # would cost gigabytes, so each view keeps its most frequent n-grams only.
+    classifier, table = _fit(max_features=20)
+    assert classifier.model is not None
+    assert classifier.model.coef_.shape == (len(classifier.entities), 40)
+    (row,) = _ask(classifier, table, [("n1", "n2")])
+    assert np.isfinite(list(row.values())).all()

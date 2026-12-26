@@ -61,7 +61,6 @@ from joinless.engine.text import is_missing
 Record = Mapping[str, object]
 Array = np.ndarray[Any, Any]
 
-_CHAR_FEATURES = 300_000
 _CHUNK = 20_000
 _FEATURES = (
     "same",
@@ -120,6 +119,7 @@ class EntityClassifier:
         folds: int = 10,
         min_members: int = 3,
         max_entities: int = 1_000,
+        max_features: int = 50_000,
         temperature: float = 20.0,
         seed: int = 0,
     ) -> None:
@@ -133,6 +133,7 @@ class EntityClassifier:
         self.folds = folds
         self.min_members = min_members
         self.max_entities = max_entities
+        self.max_features = max_features
         self.temperature = temperature
         self.seed = seed
         self.entities: list[Node] = []
@@ -190,20 +191,6 @@ class EntityClassifier:
         self.model, self.out_of_fold = None, {}
         if len(learnable) < 2:
             return self
-        corpus = [*self._texts(left, "left"), *self._texts(right, "right"), "-"]
-        self.char = TfidfVectorizer(
-            analyzer="char_wb",
-            ngram_range=(2, 5),
-            sublinear_tf=True,
-            max_features=_CHAR_FEATURES,
-            dtype=np.float32,
-        ).fit(corpus)
-        self.word = TfidfVectorizer(
-            token_pattern=r"(?u)\b\w+\b",
-            ngram_range=(1, 2),
-            sublinear_tf=True,
-            dtype=np.float32,
-        ).fit(corpus)
         rng = np.random.default_rng(self.seed)
         training: list[Node] = []
         target: list[int] = []
@@ -215,12 +202,28 @@ class EntityClassifier:
                 target.append(k)
                 fold.append((start + n) % self.folds)
         tables = {"left": left, "right": right}
-        x = self._rows(
-            [
-                self._texts([tables[texts[n][0]][texts[n][1]]], texts[n][0])[0]
-                for n in training
-            ]
-        )
+        corpus = [
+            self._texts([tables[texts[n][0]][texts[n][1]]], texts[n][0])[0]
+            for n in training
+        ]
+        # Vocabularies come from the training records alone: an n-gram no training
+        # record has would get no weight anyway, and every column costs one weight
+        # per entity.
+        self.char = TfidfVectorizer(
+            analyzer="char_wb",
+            ngram_range=(2, 5),
+            sublinear_tf=True,
+            max_features=self.max_features,
+            dtype=np.float32,
+        ).fit(corpus)
+        self.word = TfidfVectorizer(
+            token_pattern=r"(?u)\b\w+\b",
+            ngram_range=(1, 2),
+            sublinear_tf=True,
+            max_features=self.max_features,
+            dtype=np.float32,
+        ).fit(corpus)
+        x = self._rows(corpus)
         y, f = np.array(target), np.array(fold)
         for k in np.unique(f).tolist():
             held = f == k
@@ -232,6 +235,7 @@ class EntityClassifier:
             ):
                 self.out_of_fold[node] = row
         self.model = self._model().fit(x, y)
+        self.model.coef_ = self.model.coef_.astype(np.float32)
         return self
 
     def _model(self) -> LinearSVC:
