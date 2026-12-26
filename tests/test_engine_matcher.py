@@ -383,3 +383,33 @@ def test_a_matcher_told_not_to_classify_entities_does_not(
     assert not matcher.uses_entity_classifier
     assert matcher.selection is not None
     assert set(matcher.selection) == {"none", "memory"}
+
+
+def test_without_label_memory_the_fit_does_not_depend_on_the_seed() -> None:
+    # Over 10,000 training pairs, a classifier that set aside a random share of them
+    # to decide when to stop would answer differently for every seed.
+    cat = build_catalogue(n_families=120)
+    lefts = sorted({p[0] for p in cat.train})
+    rights = sorted({p[1] for p in cat.train})
+    # Every seventh label flipped, so that scores spread out instead of saturating.
+    train = [
+        (a, b, int((a[1:] == b[1:]) != (k % 7 == 0)))
+        for k, (a, b) in enumerate((a, b) for a in lefts for b in rights)
+    ]
+    assert len(train) > 10_000
+    schema = Schema.infer(cat.left, cat.right)
+    scores = [
+        [
+            s.probability
+            for s in Matcher(
+                schema,
+                known_entities=False,
+                entity_classifier=False,
+                random_state=seed,
+            )
+            .fit(cat.left, cat.right, train, cat.valid)
+            .score_pairs(cat.left, cat.right, cat.test)
+        ]
+        for seed in (0, 1)
+    ]
+    assert scores[0] == scores[1]

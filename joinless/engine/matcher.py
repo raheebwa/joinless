@@ -121,6 +121,10 @@ class Matcher:
             "max_leaf_nodes": max_leaf_nodes,
             "min_samples_leaf": min_samples_leaf,
             "l2_regularization": l2_regularization,
+            # Early stopping (scikit-learn's default above 10,000 pairs) would hold
+            # out a random tenth of the training pairs: less to learn from, and a
+            # fit that changes with the seed.
+            "early_stopping": False,
             "random_state": random_state,
         }
         self.top_k = top_k
