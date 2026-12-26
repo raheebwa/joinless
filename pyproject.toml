@@ -41,6 +41,14 @@ neural = [
     "onnx>=1.22",
     "tokenizers>=0.20",
 ]
+# The matching engine (ADR-0018): multi-field features, a fitted classical classifier,
+# calibration and one-to-one assignment. Kept out of the base profile so the original
+# name-scorer install stays rapidfuzz-only.
+engine = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+]
 # Build-time tooling for producing model artefacts (spikes/quantization/), kept out of
 # `neural` because that extra names the inference runtime whose cost the benchmark
 # measures — folding export tooling into it would change what the measurement means
