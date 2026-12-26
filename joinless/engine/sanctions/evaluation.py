@@ -21,7 +21,8 @@ screener (:func:`same_name_spelled_differently`):
 
 - a **spelling variant** is an alias every word of which, or of the entry's remaining
   name it is compared with, whichever has fewer words, has a counterpart in the other:
-  a word whose letters have an Indel similarity of at least 0.5 to it, or its initial.
+  a word whose letters have an Indel similarity of at least 0.5 to it (0.6 when both
+  words have five letters or more), or its initial.
   Words the shorter name lacks are allowed (a middle name left out).
 - **partly different**: not a spelling variant, but the letters of the whole names
   (tokens sorted and joined) have an Indel similarity of at least 0.6. Mostly a word
@@ -58,6 +59,8 @@ from joinless.engine.sanctions.watchlist import Entry
 REVIEW_RATES = (0.005, 0.01, 0.02, 0.05, 0.10)
 VARIANT_SIMILARITY = 0.6
 WORD_SIMILARITY = 0.5
+LONG_WORD_SIMILARITY = 0.6
+SHORT_WORD = 4
 STRATA = ("spelling-variant", "partly-different", "different-name")
 
 
@@ -90,15 +93,21 @@ def _key(tokens: Iterable[str]) -> tuple[str, ...]:
 
 
 def _words_alike(a: str, b: str) -> float:
+    """The Indel similarity of two words, or -1 when they are not counterparts."""
     if len(a) == 1 or len(b) == 1:
-        return 1.0 if a[0] == b[0] else 0.0
-    return Indel.normalized_similarity(a, b)
+        return 1.0 if a[0] == b[0] else -1.0
+    score = Indel.normalized_similarity(a, b)
+    short = min(len(a), len(b)) <= SHORT_WORD
+    needed = WORD_SIMILARITY if short else LONG_WORD_SIMILARITY
+    return score if score >= needed else -1.0
 
 
 def same_name_spelled_differently(a: Sequence[str], b: Sequence[str]) -> bool:
     """Whether every word of the shorter of two token sequences has a counterpart
-    in the other: a distinct word with letters at least ``WORD_SIMILARITY`` alike,
-    or its initial. Pairs are taken best first."""
+    in the other: a distinct word whose letters are at least ``WORD_SIMILARITY``
+    alike (``LONG_WORD_SIMILARITY`` when both words are longer than ``SHORT_WORD``
+    letters, since long words share half their letters by chance more often), or
+    its initial. Pairs are taken best first."""
     short, long = (a, b) if len(a) <= len(b) else (b, a)
     if not short:
         return False
@@ -113,7 +122,7 @@ def same_name_spelled_differently(a: Sequence[str], b: Sequence[str]) -> bool:
     used_s: set[int] = set()
     used_l: set[int] = set()
     for score, i, j in cells:
-        if score < WORD_SIMILARITY:
+        if score < 0:
             break
         if i not in used_s and j not in used_l:
             used_s.add(i)

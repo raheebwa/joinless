@@ -132,6 +132,20 @@ def test_a_changed_surname_is_not_the_same_name_however_alike_the_letters() -> N
     assert not same_name_spelled_differently(married, maiden)
 
 
+def test_long_words_must_be_more_alike_than_short_ones_to_be_counterparts() -> None:
+    # Two long words share half their letters by chance far more often than two
+    # short ones: "farova" and "tinkurova" are 0.53 alike, "pak" and "bak" 0.67.
+    assert not same_name_spelled_differently(
+        _toks("Lina Farova"), _toks("Lina Tinkurova")
+    )
+    assert same_name_spelled_differently(_toks("Dara Pak"), _toks("Dara Bak"))
+    assert same_name_spelled_differently(("tareq",), ("tarek",))
+
+
+def test_a_name_without_words_is_no_spelling_of_anything() -> None:
+    assert not same_name_spelled_differently((), _toks("Tarek Velloni"))
+
+
 def test_cases_carry_their_stratum_and_the_previous_letters_criterion() -> None:
     entries = [
         Entry(
