@@ -2,8 +2,8 @@
 window.JL_STATE = {
   version: 3,
   updated: "26 December 2026",
-  commit: "70b5377",
-  looks: 25,
+  commit: "a22bd68",
+  looks: 26,
   wheels: ["rapidfuzz-4.0.1-py3-none-any.whl", "joinless-0.1.0-py3-none-any.whl"],
   results: [
     { name: "Abt-Buy (products)", us: 96.0, local: 94.9, localBy: "Qwen3-8B cross-encoder", overall: 97.0, overallBy: "hosted Gemini model",
@@ -14,8 +14,8 @@ window.JL_STATE = {
       note: "Version 1: 87.2; version 2: 90.7. Lower than version 2 on test although higher on validation (89.4 against 88.0); with 193 test matches a point is within noise. Memory is not used here. On the 1,193-pair GPT-4 subset: joinless 91.3, GPT-4 zero-shot 89.7." },
     { name: "DBLP-Scholar (citations)", us: 95.4, local: 95.6, localBy: "Ditto", overall: 98.5, overallBy: "Jellyfish-13B, tuned on this data",
       note: "Version 1: 94.7; version 2: 95.4. Memory is not used here. On the 1,250-pair GPT-4 subset: joinless 93.3, GPT-4 zero-shot 89.8." },
-    { name: "WDC Products (hard product variants)", us: 77.4, local: 82.2, localBy: "R-SupCon, large training set", overall: null, overallBy: "",
-      note: "80% corner cases, seen products. Version 1: 53.9; version 2: 65.9. Without the training-label blocks: 60.5. On the 1,239-pair GPT-4 subset: joinless 82.2, GPT-4 zero-shot 89.6." }
+    { name: "WDC Products (hard product variants)", us: 81.4, local: 82.2, localBy: "R-SupCon, large training set", overall: null, overallBy: "",
+      note: "80% corner cases, seen products. Version 1: 53.9; version 2: 65.9; version 3: 77.4; this round (only WDC rescored): 81.4. Without the training-label blocks: 60.5 (version 3). On the 1,239-pair GPT-4 subset: joinless 86.4, GPT-4 zero-shot 89.6." }
   ],
   memoryNote: "Since version 2 the engine can learn the products already confirmed as matches in each benchmark's official training labels (a memory, and since version 3 a small classifier per known product) and compare new pairs against them. It keeps either only when it wins on at least 95% of resamples of the validation pairs. It never sees test answers, but published rivals do not do this, so both scores are shown.",
   needs: [
@@ -32,7 +32,8 @@ window.JL_STATE = {
     "Version 3 (now): a per-product classifier for sibling variants (DDR4-3200 against DDR4-3600), a small multilingual unit and word table, field values looked for in the other record's text, a short-list classifier so small lists behave like large ones, and one rule for when to use the training-label blocks.",
     "Tried and left out: frozen local text encoders and a frozen cross-encoder; they added nothing beyond noise.",
     "Running now: a general model that holds up on lists it has never seen, measured by leaving one benchmark out. It will replace the demo model here, which still runs version 1.",
-    "Next: WDC Products (77.4 against 82.2) and Walmart-Amazon (89.0 against 91.6). Test looks are now rationed: 25 so far.",
+    "This round: the per-product classifier now reads words that carry numbers (64GB against 128GB) as whole tokens, and is seeded. WDC Products rose from 77.4 to 81.4 on test, 0.8 under the best local system. Walmart-Amazon did not move on validation and was not rescored.",
+    "Next: Walmart-Amazon (89.0 against 91.6), DBLP-Scholar (95.4 against 95.6), WDC (81.4 against 82.2). Test looks are rationed: 26 so far.",
     "Done: command line, self-hosted HTTP server with a Dockerfile.",
     "Sanctions-name screening on the public-domain US OFAC list and the UK list (Open Government Licence), second cut: with 10% of names sent to review it finds 94% (OFAC) and 92% (UK) of person spelling variants, and 74\u201377% of organisation aliases. Short of the 99% a screening team needs; measured on our own alias test built from the lists, not on OpenSanctions.",
     "Freeze the engine, then collect and double-label fresh pairs for the deciding test."
