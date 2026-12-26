@@ -15,4 +15,7 @@ scikit-learn 1.8.0, NumPy 2.4 and SciPy 1.18 but no rapidfuzz. So:
 3. `uv build --wheel` gives the joinless wheel.
 
 The demo model flattens every record to one text field, so it works on any two lists,
-X
+whatever their columns. It is fitted on Abt-Buy alone, with label memory and the entity
+classifier off: both settings were chosen by leave-one-benchmark-out transfer, and
+[`transfer.md`](../benchmarks/public/experiments/transfer.md) records how the model
+holds on benchmarks it never saw, including where it does not.

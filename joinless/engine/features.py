@@ -36,6 +36,11 @@ Per field, by kind (``·`` marks a feature every kind has):
   other lacks, so ``AB-1234`` against ``AB-1235`` scores high; ``code_digit_conflict``:
   two such numbers of the same shape that differ only in their digits (name, text,
   code). Unknown when a side has no model number.
+- ``qty_units_shared``, ``qty_agree``, ``qty_conflict``: of the units both sides state
+  a quantity in (``8GB``, ``46in``, ``7.2 MP``), how many, on how many they share a
+  value and on how many they share none (name, text, code). Unlike ``num_*`` this
+  ignores bare numbers, so a price that differs is no conflict and a capacity that
+  differs is one, whatever the columns.
 - ``rel_diff`` (number): ``|a - b| / max(|a|, |b|)``.
 - ``days`` and ``same_year`` (date).
 
@@ -95,6 +100,7 @@ from joinless.engine.text import (
     normalize,
     parse_date,
     parse_number,
+    quantities_by_unit,
 )
 
 Record = Mapping[str, object]
@@ -111,6 +117,37 @@ _CONTEXT_TOP_K = 10
 _IDENTITY_KINDS = frozenset({"name", "code"})
 _FOUND_KINDS = frozenset({"name", "code", "categorical"})
 _FOUND_MIN_LENGTH = 2
+
+
+# Features along which more means more likely a match, and less likely: what
+# monotone_direction says about each.
+_RISING = frozenset(
+    {"exact", "jw", "token_set", "token_jaccard", "tfidf_word", "tfidf_char"}
+    | {"idf_jaccard", "idf_containment", "contains", "same_year", "qty_agree"}
+    | {"code_shared", "code_jaccard", "code_equal", "code_best"}
+    | {"num_shared", "num_jaccard", "num_equal"}
+    | {"found_in_other_min", "found_in_other_max"}
+)
+_FALLING = frozenset(
+    {"code_conflict", "num_conflict", "qty_conflict", "code_digit_conflict"}
+    | {f"{s}_unmatched_{m}" for s in ("token", "code", "num") for m in ("min", "max")}
+    | {f"idf_unmatched_{m}" for m in ("min", "max", "top_min", "top_max")}
+    | {"rel_diff", "days"}
+)
+
+
+def monotone_direction(name: str) -> int:
+    """``1`` if a match grows more likely as feature ``name`` grows, ``-1`` if less,
+    ``0`` if either can hold (indicators, counts of context, near misses).
+
+    Similarities and context margins rise; conflicts, unmatched shares and differences
+    fall. A classifier held to these cannot learn a quirk of one source, such as a
+    conflict that happened to go with matches there.
+    """
+    feature = name.split("__", 1)[1]
+    if feature in _RISING or feature.startswith(("context_char", "context_word")):
+        return 1
+    return -1 if feature in _FALLING else 0
 
 
 def _key(text: str) -> int:
@@ -233,6 +270,28 @@ def _code_near_misses(
     ]
 
 
+def _quantities(
+    a: Sequence[dict[str, frozenset[str]]],
+    b: Sequence[dict[str, frozenset[str]]],
+    li: Array,
+    ri: Array,
+    missing: Array,
+) -> Column:
+    """Whether quantities stated in the same unit on both sides agree."""
+    shared = np.zeros(len(li))
+    agree = np.zeros(len(li))
+    for k, (i, j) in enumerate(zip(li.tolist(), ri.tolist(), strict=True)):
+        x, y = a[i], b[j]
+        for unit in x.keys() & y.keys():
+            shared[k] += 1
+            agree[k] += bool(x[unit] & y[unit])
+    return [
+        ("qty_units_shared", _with_missing(shared, missing)),
+        ("qty_agree", _with_missing(agree, missing)),
+        ("qty_conflict", _with_missing(shared - agree, missing)),
+    ]
+
+
 def _paired(
     scorer: Callable[..., float], a: Array, b: Array, li: Array, ri: Array
 ) -> Array:
@@ -246,6 +305,7 @@ def _paired(
 class _StringSide:
     full: list[str]
     code_sets: list[frozenset[str]]
+    quantities: list[dict[str, frozenset[str]]]
     text: Array
     missing: Array
     keys: Array
@@ -260,6 +320,7 @@ class _StringSide:
         return _StringSide(
             full=[self.full[k] for k in rows.tolist()],
             code_sets=[self.code_sets[k] for k in rows.tolist()],
+            quantities=[self.quantities[k] for k in rows.tolist()],
             text=self.text[rows],
             missing=self.missing[rows],
             keys=self.keys[rows],
@@ -312,6 +373,7 @@ class _Strings:
         return _StringSide(
             full=texts,
             code_sets=[c for c, _ in scanned],
+            quantities=[quantities_by_unit(n) for _, n in scanned],
             text=np.array([t[:_FUZZY_CHARS] for t in texts], dtype=object),
             missing=missing,
             keys=np.array([_key(t) for t in texts], dtype=np.int64),
@@ -364,6 +426,7 @@ class _Strings:
             out += _set_features("code", a.codes, b.codes, li, ri, missing)
             out += _code_near_misses(a.code_sets, b.code_sets, li, ri, missing)
             out += _set_features("num", a.numbers, b.numbers, li, ri, missing)
+            out += _quantities(a.quantities, b.quantities, li, ri, missing)
         return [(f"{self.label}__{name}", values) for name, values in out]
 
     def _idf_overlap(

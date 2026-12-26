@@ -1,0 +1,4136 @@
+{
+ "description": "Leave-one-benchmark-out transfer of the flattened general model; validation pairs only, no test file read. benchmarks/public/run_transfer.py.",
+ "machine": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "vcpus": 4,
+  "os": "Linux 6.18",
+  "python": "3.13.18",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "scikit-learn": "1.10.0",
+  "rapidfuzz": "4.0.1",
+  "OMP_NUM_THREADS": 1
+ },
+ "configurations": {
+  "A": "today's demo: engine at 70b5377, Abt-Buy only, defaults (memory chosen, kept)",
+  "B": "engine with the code and quantity fixes, Abt-Buy only, defaults",
+  "C": "fixed engine, Abt-Buy only, label memory and entity classifier off (shipped)",
+  "H1": "as C, records read as first column (name) + the rest (text)",
+  "C-monotone": "as C, monotone=True",
+  "C-simple": "as C, max_leaf_nodes=8, min_samples_leaf=100, max_iter=200",
+  "C-seed1": "as C, seed 1",
+  "L1": "leave one out over the four product benchmarks, defaults",
+  "L2": "L1 with label memory and entity classifier off",
+  "L3": "L2 with each source capped at 6000 train / 2000 valid pairs",
+  "L4": "L3 with monotone=True (Abt-Buy held out only; stopped)",
+  "L5": "L2 without WDC Products as a source",
+  "L6": "L5 with context=False",
+  "L7": "L5 with monotone=True",
+  "L9": "L5 with records read as name + rest",
+  "L11": "L5 with context margins clipped at zero (scratch engine change, not committed)"
+ },
+ "runs": [
+  {
+   "tag": "A",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/old/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": true,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.506914406805807,
+    "forced": 0.873586368560443,
+    "high": 0.873586368560443
+   },
+   "fit_seconds": 26.1,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.753,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.023,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.75,
+     "answer": "unsure",
+     "linked": "non-match"
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.4,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.927,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.017,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.927,
+     "answer": "match",
+     "linked": "match"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9509803921568627,
+      "unsure_share": 0.0010438413361169019,
+      "answered_accuracy": 0.990073145245559,
+      "average_precision": 0.9607036562854147,
+      "best_threshold_f1": 0.9554455445544554
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9252336448598131,
+      "unsure_share": 0.03400000000000003,
+      "answered_accuracy": 0.9917184265010351,
+      "average_precision": 0.9562770206789228,
+      "best_threshold_f1": 0.9302325581395349
+     },
+     "seconds": 54.4
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6578947368421053,
+      "unsure_share": 0.0056694286960313756,
+      "answered_accuracy": 0.9214912280701755,
+      "average_precision": 0.5324175382690541,
+      "best_threshold_f1": 0.6603415559772297
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.23034330011074197,
+      "unsure_share": 0.45599999999999996,
+      "answered_accuracy": 0.5441176470588235,
+      "average_precision": 0.3531728002114347,
+      "best_threshold_f1": 0.4982935153583617
+     },
+     "seconds": 38.2
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.5329249617151608,
+      "unsure_share": 0.013665202537823329,
+      "answered_accuracy": 0.8505690252350322,
+      "average_precision": 0.36906471764812465,
+      "best_threshold_f1": 0.5389408099688474
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.20227038183694532,
+      "unsure_share": 0.40900000000000003,
+      "answered_accuracy": 0.38071065989847713,
+      "average_precision": 0.5974125085126925,
+      "best_threshold_f1": 0.7281105990783411
+     },
+     "seconds": 84.0
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.05871559633027523,
+      "unsure_share": 0.000888888888888939,
+      "answered_accuracy": 0.8861209964412812,
+      "average_precision": 0.2063326166583555,
+      "best_threshold_f1": 0.3621621621621622
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.36363636363636365,
+      "unsure_share": 0.20099999999999996,
+      "answered_accuracy": 0.8973717146433041,
+      "average_precision": 0.26922551525619975,
+      "best_threshold_f1": 0.3675675675675676
+     },
+     "seconds": 144.4
+    },
+    {
+     "in_domain": false,
+     "holdout": "dblp-scholar",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.7938044530493708,
+      "unsure_share": 0.017763845350052265,
+      "answered_accuracy": 0.9324468085106383,
+      "average_precision": 0.7753446030322233,
+      "best_threshold_f1": 0.8001837390904915
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3339622641509434,
+      "unsure_share": 0.393,
+      "answered_accuracy": 0.47775947281713343,
+      "average_precision": 0.4705692408839425,
+      "best_threshold_f1": 0.582010582010582
+     },
+     "seconds": 160.7
+    }
+   ]
+  },
+  {
+   "tag": "B",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": true,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.9927740554799778,
+    "forced": 1.0,
+    "high": 1.0
+   },
+   "fit_seconds": 23.6,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.97,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.333,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.32,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.927,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.014,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.927,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9552238805970149,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9906054279749478,
+      "average_precision": 0.9618176847737914,
+      "best_threshold_f1": 0.9552238805970149
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9117647058823529,
+      "unsure_share": 0.06799999999999995,
+      "answered_accuracy": 0.9860515021459227,
+      "average_precision": 0.9341331512700558,
+      "best_threshold_f1": 0.911764705882353
+     },
+     "seconds": 62.6
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6583333333333333,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9284779764500655,
+      "average_precision": 0.5244945383872657,
+      "best_threshold_f1": 0.6583333333333333
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.2727272727272727,
+      "unsure_share": 0.472,
+      "answered_accuracy": 0.8143939393939394,
+      "average_precision": 0.3614690051042184,
+      "best_threshold_f1": 0.5507246376811594
+     },
+     "seconds": 43.7
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.5834797891036907,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8843338213762811,
+      "average_precision": 0.401994127911037,
+      "best_threshold_f1": 0.5834797891036907
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.22911694510739858,
+      "unsure_share": 0.598,
+      "answered_accuracy": 0.8407960199004975,
+      "average_precision": 0.636309209174136,
+      "best_threshold_f1": 0.7446808510638298
+     },
+     "seconds": 82.5
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.048327137546468404,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8862222222222222,
+      "average_precision": 0.19962738901517066,
+      "best_threshold_f1": 0.3446215139442231
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.36981132075471695,
+      "unsure_share": 0.14100000000000001,
+      "answered_accuracy": 0.9231664726426076,
+      "average_precision": 0.2572289712685486,
+      "best_threshold_f1": 0.369811320754717
+     },
+     "seconds": 142.8
+    }
+   ]
+  },
+  {
+   "tag": "C",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.7735728817100967,
+    "forced": 0.7735728817100967,
+    "high": 0.7735728817100967
+   },
+   "fit_seconds": 13.7,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.986,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.017,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.957,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.652,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9651741293532339,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9926931106471816,
+      "average_precision": 0.9849491814406207,
+      "best_threshold_f1": 0.9651741293532338
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9178743961352657,
+      "unsure_share": 0.016000000000000014,
+      "answered_accuracy": 0.9878048780487805,
+      "average_precision": 0.9699564963963265,
+      "best_threshold_f1": 0.9345794392523364
+     },
+     "seconds": 45.2
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6367713004484304,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9293501962494548,
+      "average_precision": 0.5686689797619597,
+      "best_threshold_f1": 0.6396396396396397
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4462809917355372,
+      "unsure_share": 0.129,
+      "answered_accuracy": 0.886337543053961,
+      "average_precision": 0.35313590128804695,
+      "best_threshold_f1": 0.4727272727272727
+     },
+     "seconds": 36.0
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6680244399185336,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.920448999511957,
+      "average_precision": 0.6504369743887407,
+      "best_threshold_f1": 0.6804979253112033
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.6397058823529411,
+      "unsure_share": 0.07199999999999995,
+      "answered_accuracy": 0.9601293103448276,
+      "average_precision": 0.7442252732953674,
+      "best_threshold_f1": 0.7669902912621359
+     },
+     "seconds": 60.6
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.04174573055028463,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8877777777777778,
+      "average_precision": 0.21676661309538084,
+      "best_threshold_f1": 0.3604985618408437
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.20588235294117646,
+      "unsure_share": 0.02100000000000002,
+      "answered_accuracy": 0.9029622063329928,
+      "average_precision": 0.29779287240534247,
+      "best_threshold_f1": 0.3916083916083916
+     },
+     "seconds": 126.9
+    }
+   ]
+  },
+  {
+   "tag": "H1",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "head",
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.7333333333333333,
+    "forced": 0.7333333333333333,
+    "high": 0.8960124427870603
+   },
+   "fit_seconds": 17.4,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.053,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.067,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.929,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.014,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.806,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9603960396039604,
+      "unsure_share": 0.009916492693110679,
+      "answered_accuracy": 0.9936742224565103,
+      "average_precision": 0.9860340692334519,
+      "best_threshold_f1": 0.9603960396039605
+     },
+     "whole_classifier": {
+      "f1": 0.9603960396039604,
+      "unsure_share": 0.009916492693110679,
+      "answered_accuracy": 0.9936742224565103,
+      "average_precision": 0.9860340692334519,
+      "best_threshold_f1": 0.9603960396039605
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.919431279620853,
+      "unsure_share": 0.019000000000000017,
+      "answered_accuracy": 0.9887869520897044,
+      "average_precision": 0.9675735927047469,
+      "best_threshold_f1": 0.9194312796208531
+     },
+     "seconds": 66.6
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.672,
+      "unsure_share": 0.05669428696031398,
+      "answered_accuracy": 0.9533055940822931,
+      "average_precision": 0.5689632120833992,
+      "best_threshold_f1": 0.6733067729083665
+     },
+     "whole_classifier": {
+      "f1": 0.672,
+      "unsure_share": 0.05669428696031398,
+      "answered_accuracy": 0.9533055940822931,
+      "average_precision": 0.5689632120833992,
+      "best_threshold_f1": 0.6733067729083665
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4146341463414634,
+      "unsure_share": 0.14400000000000002,
+      "answered_accuracy": 0.852803738317757,
+      "average_precision": 0.2915674771367722,
+      "best_threshold_f1": 0.4228187919463087
+     },
+     "seconds": 58.5
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.5872193436960277,
+      "unsure_share": 0.11322596388482187,
+      "answered_accuracy": 0.9647771051183269,
+      "average_precision": 0.5889041188376867,
+      "best_threshold_f1": 0.6531791907514451
+     },
+     "whole_classifier": {
+      "f1": 0.5872193436960277,
+      "unsure_share": 0.11322596388482187,
+      "answered_accuracy": 0.9647771051183269,
+      "average_precision": 0.5889041188376867,
+      "best_threshold_f1": 0.6531791907514451
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5508982035928144,
+      "unsure_share": 0.125,
+      "answered_accuracy": 0.9542857142857143,
+      "average_precision": 0.7117247996909164,
+      "best_threshold_f1": 0.736842105263158
+     },
+     "seconds": 111.8
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.04460966542750929,
+      "unsure_share": 0.00622222222222224,
+      "answered_accuracy": 0.8893112701252236,
+      "average_precision": 0.19796138261632487,
+      "best_threshold_f1": 0.2774725274725275
+     },
+     "whole_classifier": {
+      "f1": 0.04460966542750929,
+      "unsure_share": 0.00622222222222224,
+      "answered_accuracy": 0.8893112701252236,
+      "average_precision": 0.19796138261632487,
+      "best_threshold_f1": 0.2774725274725275
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.22695035460992907,
+      "unsure_share": 0.02200000000000002,
+      "answered_accuracy": 0.9038854805725971,
+      "average_precision": 0.3158176872603279,
+      "best_threshold_f1": 0.4042553191489362
+     },
+     "seconds": 148.8
+    }
+   ]
+  },
+  {
+   "tag": "C-monotone",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "representation": "flat",
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.8571428571428571,
+    "forced": 0.8571428571428571,
+    "high": 0.9
+   },
+   "fit_seconds": 9.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.021,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.139,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.942,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9576059850374065,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9911273486430062,
+      "average_precision": 0.9850847639934561,
+      "best_threshold_f1": 0.9576059850374065
+     },
+     "whole_classifier": {
+      "f1": 0.9576059850374065,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9911273486430062,
+      "average_precision": 0.9850847639934561,
+      "best_threshold_f1": 0.9576059850374065
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9038461538461539,
+      "unsure_share": 0.031000000000000028,
+      "answered_accuracy": 0.9855521155830753,
+      "average_precision": 0.9539680680469316,
+      "best_threshold_f1": 0.9090909090909091
+     },
+     "seconds": 28.5
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.5824964131994261,
+      "unsure_share": 0.0013083296990841209,
+      "answered_accuracy": 0.874235807860262,
+      "average_precision": 0.5215762596473515,
+      "best_threshold_f1": 0.6387225548902197
+     },
+     "whole_classifier": {
+      "f1": 0.5824964131994261,
+      "unsure_share": 0.0013083296990841209,
+      "answered_accuracy": 0.874235807860262,
+      "average_precision": 0.5215762596473515,
+      "best_threshold_f1": 0.6387225548902197
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.38333333333333336,
+      "unsure_share": 0.20399999999999996,
+      "answered_accuracy": 0.8555276381909548,
+      "average_precision": 0.3720640613049826,
+      "best_threshold_f1": 0.5
+     },
+     "seconds": 19.7
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.47196870925684486,
+      "unsure_share": 0.0009760858955587537,
+      "answered_accuracy": 0.8031265266243283,
+      "average_precision": 0.5560051938628834,
+      "best_threshold_f1": 0.710239651416122
+     },
+     "whole_classifier": {
+      "f1": 0.47196870925684486,
+      "unsure_share": 0.0009760858955587537,
+      "answered_accuracy": 0.8031265266243283,
+      "average_precision": 0.5560051938628834,
+      "best_threshold_f1": 0.710239651416122
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.45893719806763283,
+      "unsure_share": 0.20299999999999996,
+      "answered_accuracy": 0.9548306148055207,
+      "average_precision": 0.6995210637537534,
+      "best_threshold_f1": 0.7604166666666667
+     },
+     "seconds": 55.2
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.10034602076124567,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8844444444444445,
+      "average_precision": 0.18274673930555949,
+      "best_threshold_f1": 0.3171806167400881
+     },
+     "whole_classifier": {
+      "f1": 0.10034602076124567,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8844444444444445,
+      "average_precision": 0.18274673930555949,
+      "best_threshold_f1": 0.3171806167400881
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.1958041958041958,
+      "unsure_share": 0.029000000000000026,
+      "answered_accuracy": 0.90216271884655,
+      "average_precision": 0.26600349595334294,
+      "best_threshold_f1": 0.3882783882783883
+     },
+     "seconds": 97.4
+    }
+   ]
+  },
+  {
+   "tag": "C-simple",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "max_leaf_nodes": 8,
+    "min_samples_leaf": 100,
+    "max_iter": 200
+   },
+   "representation": "flat",
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.7975082256389182,
+    "forced": 0.7975082256389182,
+    "high": 0.7975082256389182
+   },
+   "fit_seconds": 6.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.893,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.957,
+     "answer": "match",
+     "linked": "match"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9675810473815462,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9932150313152401,
+      "average_precision": 0.9865414625371008,
+      "best_threshold_f1": 0.9675810473815462
+     },
+     "whole_classifier": {
+      "f1": 0.9675810473815462,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9932150313152401,
+      "average_precision": 0.9865414625371008,
+      "best_threshold_f1": 0.9675810473815462
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9289099526066351,
+      "unsure_share": 0.020000000000000018,
+      "answered_accuracy": 0.9908163265306122,
+      "average_precision": 0.9716612477180507,
+      "best_threshold_f1": 0.9289099526066351
+     },
+     "seconds": 35.8
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6247086247086248,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9297863061491496,
+      "average_precision": 0.5641092868394337,
+      "best_threshold_f1": 0.6247086247086246
+     },
+     "whole_classifier": {
+      "f1": 0.6247086247086248,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9297863061491496,
+      "average_precision": 0.5641092868394337,
+      "best_threshold_f1": 0.6247086247086246
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.49591280653950953,
+      "unsure_share": 0.10599999999999998,
+      "answered_accuracy": 0.8870246085011185,
+      "average_precision": 0.3923937808032544,
+      "best_threshold_f1": 0.5287356321839081
+     },
+     "seconds": 29.9
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6610169491525424,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9219131283552953,
+      "average_precision": 0.6459833735530318,
+      "best_threshold_f1": 0.723756906077348
+     },
+     "whole_classifier": {
+      "f1": 0.6610169491525424,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9219131283552953,
+      "average_precision": 0.6459833735530318,
+      "best_threshold_f1": 0.723756906077348
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5993485342019544,
+      "unsure_share": 0.09699999999999998,
+      "answered_accuracy": 0.9579180509413068,
+      "average_precision": 0.7247868789388647,
+      "best_threshold_f1": 0.7655502392344496
+     },
+     "seconds": 97.3
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.04174573055028463,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8877777777777778,
+      "average_precision": 0.1989597726429679,
+      "best_threshold_f1": 0.33993015133876603
+     },
+     "whole_classifier": {
+      "f1": 0.04174573055028463,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.8877777777777778,
+      "average_precision": 0.1989597726429679,
+      "best_threshold_f1": 0.33993015133876603
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.18439716312056736,
+      "unsure_share": 0.02300000000000002,
+      "answered_accuracy": 0.8996929375639714,
+      "average_precision": 0.23504595705348955,
+      "best_threshold_f1": 0.350974930362117
+     },
+     "seconds": 149.3
+    }
+   ]
+  },
+  {
+   "tag": "C-seed1",
+   "sources": [
+    "abt-buy"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 1,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 5743,
+   "valid_pairs": 1916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.525105243386703,
+    "forced": 0.9130434782608695,
+    "high": 0.9130434782608695
+   },
+   "fit_seconds": 9.8,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 1.0,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.086,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.035,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.87,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.87,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": true,
+     "holdout": "abt-buy",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.9651741293532339,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9926931106471816,
+      "average_precision": 0.9849491814406207,
+      "best_threshold_f1": 0.9651741293532338
+     },
+     "whole_classifier": {
+      "f1": 0.9651741293532339,
+      "unsure_share": 0.0,
+      "answered_accuracy": 0.9926931106471816,
+      "average_precision": 0.9849491814406207,
+      "best_threshold_f1": 0.9651741293532338
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.9106382978723404,
+      "unsure_share": 0.029000000000000026,
+      "answered_accuracy": 0.9907312049433573,
+      "average_precision": 0.9643936341619243,
+      "best_threshold_f1": 0.9122807017543859
+     },
+     "seconds": 29.7
+    },
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6396396396396397,
+      "unsure_share": 0.0017444395987789019,
+      "answered_accuracy": 0.9301004805591961,
+      "average_precision": 0.5686689797619597,
+      "best_threshold_f1": 0.6396396396396397
+     },
+     "whole_classifier": {
+      "f1": 0.6396396396396397,
+      "unsure_share": 0.0017444395987789019,
+      "answered_accuracy": 0.9301004805591961,
+      "average_precision": 0.5686689797619597,
+      "best_threshold_f1": 0.6396396396396397
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3557312252964427,
+      "unsure_share": 0.28700000000000003,
+      "answered_accuracy": 0.8906030855539971,
+      "average_precision": 0.3283727201549252,
+      "best_threshold_f1": 0.48062015503875977
+     },
+     "seconds": 21.4
+    },
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6804979253112033,
+      "unsure_share": 0.01171303074670571,
+      "answered_accuracy": 0.9249382716049382,
+      "average_precision": 0.6504369743887407,
+      "best_threshold_f1": 0.6804979253112033
+     },
+     "whole_classifier": {
+      "f1": 0.6804979253112033,
+      "unsure_share": 0.01171303074670571,
+      "answered_accuracy": 0.9249382716049382,
+      "average_precision": 0.6504369743887407,
+      "best_threshold_f1": 0.6804979253112033
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.36472945891783565,
+      "unsure_share": 0.29300000000000004,
+      "answered_accuracy": 0.9448373408769448,
+      "average_precision": 0.7616642290211934,
+      "best_threshold_f1": 0.7630057803468208
+     },
+     "seconds": 75.6
+    },
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.03802281368821293,
+      "unsure_share": 0.0006666666666667043,
+      "answered_accuracy": 0.8877029130531465,
+      "average_precision": 0.21676661309538084,
+      "best_threshold_f1": 0.3604985618408437
+     },
+     "whole_classifier": {
+      "f1": 0.03802281368821293,
+      "unsure_share": 0.0006666666666667043,
+      "answered_accuracy": 0.8877029130531465,
+      "average_precision": 0.21676661309538084,
+      "best_threshold_f1": 0.3604985618408437
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.29347826086956524,
+      "unsure_share": 0.062000000000000055,
+      "answered_accuracy": 0.908315565031983,
+      "average_precision": 0.322987170280091,
+      "best_threshold_f1": 0.4094955489614243
+     },
+     "seconds": 117.3
+    }
+   ]
+  },
+  {
+   "tag": "L1",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 32853,
+   "valid_pairs": 8842,
+   "known_entities": true,
+   "entity_classifier": true,
+   "thresholds": {
+    "low": 0.2907801418439716,
+    "forced": 0.4166666666666667,
+    "high": 0.979597581975003
+   },
+   "fit_seconds": 978.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.458,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.5,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.749,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.6265486725663717,
+      "unsure_share": 0.2134655532359081,
+      "answered_accuracy": 0.9860650298606503,
+      "average_precision": 0.6476127894825549,
+      "best_threshold_f1": 0.6666666666666666
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.6287625418060201,
+      "unsure_share": 0.21099999999999997,
+      "answered_accuracy": 0.9873257287705957,
+      "average_precision": 0.6180266795780128,
+      "best_threshold_f1": 0.6437768240343347
+     },
+     "seconds": 130.8
+    }
+   ]
+  },
+  {
+   "tag": "L1",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 31722,
+   "valid_pairs": 8465,
+   "known_entities": false,
+   "entity_classifier": true,
+   "thresholds": {
+    "low": 0.3368421052631579,
+    "forced": 0.3368421052631579,
+    "high": 0.9696969696969697
+   },
+   "fit_seconds": 925.2,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.806,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.614,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.589,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.011,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.39008264462809916,
+      "unsure_share": 0.1744439598778892,
+      "answered_accuracy": 0.9403063919704173,
+      "average_precision": 0.34321182942184625,
+      "best_threshold_f1": 0.40241448692152915
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3525423728813559,
+      "unsure_share": 0.20799999999999996,
+      "answered_accuracy": 0.9381313131313131,
+      "average_precision": 0.2833148198072404,
+      "best_threshold_f1": 0.3665338645418327
+     },
+     "seconds": 25.7
+    }
+   ]
+  },
+  {
+   "tag": "L1",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 32452,
+   "valid_pairs": 8709,
+   "known_entities": true,
+   "entity_classifier": true,
+   "thresholds": {
+    "low": 0.32673267326732675,
+    "forced": 0.3548387096774194,
+    "high": 0.9705882352941176
+   },
+   "fit_seconds": 676.3,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.534,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.705,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.691,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.197,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.3891779396462019,
+      "unsure_share": 0.37481698389458273,
+      "answered_accuracy": 0.9953161592505855,
+      "average_precision": 0.5686176064706367,
+      "best_threshold_f1": 0.6069246435845214
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3629489603024575,
+      "unsure_share": 0.43100000000000005,
+      "answered_accuracy": 0.9964850615114236,
+      "average_precision": 0.50363808758661,
+      "best_threshold_f1": 0.5665529010238908
+     },
+     "seconds": 183.1
+    }
+   ]
+  },
+  {
+   "tag": "L1",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {},
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": true,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3333333333333333,
+    "forced": 0.3333333333333333,
+    "high": 0.9857142857142858
+   },
+   "fit_seconds": 187.1,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.846,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.865,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.01,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.846,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.464,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.1824212271973466,
+      "unsure_share": 0.021777777777777785,
+      "answered_accuracy": 0.8989095865515675,
+      "average_precision": 0.3521347836218101,
+      "best_threshold_f1": 0.4098360655737705
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3333333333333333,
+      "unsure_share": 0.14500000000000002,
+      "answered_accuracy": 0.927485380116959,
+      "average_precision": 0.2989957104302514,
+      "best_threshold_f1": 0.3798219584569733
+     },
+     "seconds": 166.0
+    }
+   ]
+  },
+  {
+   "tag": "L2",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 32853,
+   "valid_pairs": 8842,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.15544041450777202,
+    "forced": 0.30434782608695654,
+    "high": 0.886834757358283
+   },
+   "fit_seconds": 304.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.49,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.412,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.241,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.649706457925636,
+      "unsure_share": 0.20511482254697289,
+      "answered_accuracy": 0.9829284307288247,
+      "average_precision": 0.7132280247302316,
+      "best_threshold_f1": 0.6903553299492386
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.6214285714285714,
+      "unsure_share": 0.22199999999999998,
+      "answered_accuracy": 0.9820051413881749,
+      "average_precision": 0.6743768393361017,
+      "best_threshold_f1": 0.6481481481481481
+     },
+     "seconds": 39.6
+    }
+   ]
+  },
+  {
+   "tag": "L2",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 31722,
+   "valid_pairs": 8465,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.15819209039548024,
+    "forced": 0.32267131350878686,
+    "high": 1.0
+   },
+   "fit_seconds": 398.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.689,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.542,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.689,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.34812286689419797,
+      "unsure_share": 0.5381596162232882,
+      "answered_accuracy": 0.9830028328611898,
+      "average_precision": 0.2725031811492084,
+      "best_threshold_f1": 0.36997885835095135
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.32989690721649484,
+      "unsure_share": 0.614,
+      "answered_accuracy": 0.9870466321243523,
+      "average_precision": 0.24241246085284718,
+      "best_threshold_f1": 0.3613963039014374
+     },
+     "seconds": 29.6
+    }
+   ]
+  },
+  {
+   "tag": "L2",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 32452,
+   "valid_pairs": 8709,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.15593220338983052,
+    "forced": 0.3684210526315789,
+    "high": 0.9788043361269069
+   },
+   "fit_seconds": 221.7,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.36,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.442,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.223,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5656192236598891,
+      "unsure_share": 0.24987798926305516,
+      "answered_accuracy": 0.9876382563435263,
+      "average_precision": 0.5822888541065747,
+      "best_threshold_f1": 0.6009852216748769
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5360824742268041,
+      "unsure_share": 0.29900000000000004,
+      "answered_accuracy": 0.9885877318116976,
+      "average_precision": 0.5273296840144229,
+      "best_threshold_f1": 0.575609756097561
+     },
+     "seconds": 68.6
+    }
+   ]
+  },
+  {
+   "tag": "L2",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3684210526315789,
+    "forced": 0.3684210526315789,
+    "high": 0.9004310985169752
+   },
+   "fit_seconds": 152.6,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.566,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.722,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.268,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.126,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.08614232209737828,
+      "unsure_share": 0.00666666666666671,
+      "answered_accuracy": 0.8930648769574944,
+      "average_precision": 0.3206915032816605,
+      "best_threshold_f1": 0.4120234604105572
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.2556390977443609,
+      "unsure_share": 0.025000000000000022,
+      "answered_accuracy": 0.9107692307692308,
+      "average_precision": 0.3467089594841216,
+      "best_threshold_f1": 0.4226415094339623
+     },
+     "seconds": 102.0
+    }
+   ]
+  },
+  {
+   "tag": "L3",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": 6000,
+   "valid_cap": 2000,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 18000,
+   "valid_pairs": 6000,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.17592592592592593,
+    "forced": 0.3333333333333333,
+    "high": Infinity
+   },
+   "fit_seconds": 268.6,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.306,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.476,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.476,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5986622073578596,
+      "unsure_share": 0.22494780793319413,
+      "answered_accuracy": 0.9838383838383838,
+      "average_precision": 0.7212635125406326,
+      "best_threshold_f1": 0.6775510204081633
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5714285714285714,
+      "unsure_share": 0.237,
+      "answered_accuracy": 0.981651376146789,
+      "average_precision": 0.6937091903261874,
+      "best_threshold_f1": 0.6984126984126984
+     },
+     "seconds": 39.2
+    }
+   ]
+  },
+  {
+   "tag": "L3",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": 6000,
+   "valid_cap": 2000,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 17743,
+   "valid_pairs": 5916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.2534246575342466,
+    "forced": 0.4,
+    "high": 0.9838709677419355
+   },
+   "fit_seconds": 300.3,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.614,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.043,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.389,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b3",
+     "truth": false,
+     "p": 0.021,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.021,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.614,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b2",
+     "truth": false,
+     "p": 0.019,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.3728470111448835,
+      "unsure_share": 0.44483209768861753,
+      "answered_accuracy": 0.9803613511390417,
+      "average_precision": 0.2847671037442185,
+      "best_threshold_f1": 0.3815513626834382
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.36324786324786323,
+      "unsure_share": 0.489,
+      "answered_accuracy": 0.9804305283757339,
+      "average_precision": 0.25399304327391975,
+      "best_threshold_f1": 0.37777777777777777
+     },
+     "seconds": 22.9
+    }
+   ]
+  },
+  {
+   "tag": "L3",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": 6000,
+   "valid_cap": 2000,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 17743,
+   "valid_pairs": 5916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.17142857142857143,
+    "forced": 0.35714285714285715,
+    "high": 0.9800874930104707
+   },
+   "fit_seconds": 175.0,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.333,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.516,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.451,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.542907180385289,
+      "unsure_share": 0.23865300146412882,
+      "answered_accuracy": 0.9852564102564103,
+      "average_precision": 0.5258473067281064,
+      "best_threshold_f1": 0.5648148148148149
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4935897435897436,
+      "unsure_share": 0.273,
+      "answered_accuracy": 0.9834938101788171,
+      "average_precision": 0.46279982566987493,
+      "best_threshold_f1": 0.5447154471544715
+     },
+     "seconds": 55.8
+    }
+   ]
+  },
+  {
+   "tag": "L3",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": 6000,
+   "valid_cap": 2000,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "train_pairs": 17743,
+   "valid_pairs": 5916,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3939393939393939,
+    "forced": 0.4578313253012048,
+    "high": 0.9124258877606202
+   },
+   "fit_seconds": 160.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.559,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.832,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.431,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.027,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.057034220532319393,
+      "unsure_share": 0.005777777777777771,
+      "answered_accuracy": 0.8920429146177917,
+      "average_precision": 0.3038297095278625,
+      "best_threshold_f1": 0.411764705882353
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.22695035460992907,
+      "unsure_share": 0.03400000000000003,
+      "answered_accuracy": 0.9089026915113871,
+      "average_precision": 0.3380502430638341,
+      "best_threshold_f1": 0.40963855421686746
+     },
+     "seconds": 132.9
+    }
+   ]
+  },
+  {
+   "tag": "L4",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon",
+    "wdc-products"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new/joinless/__init__.py",
+   "seed": 0,
+   "cap": 6000,
+   "valid_cap": 2000,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "train_pairs": 18000,
+   "valid_pairs": 6000,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.08609271523178808,
+    "forced": 0.3076923076923077,
+    "high": Infinity
+   },
+   "fit_seconds": 320.7,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.394,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.681,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a3-b3",
+     "truth": false,
+     "p": 0.017,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.017,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.43,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.305,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5947136563876652,
+      "unsure_share": 0.16544885177453028,
+      "answered_accuracy": 0.9668542839274546,
+      "average_precision": 0.646956538500792,
+      "best_threshold_f1": 0.6208651399491094
+     },
+     "whole_classifier": {
+      "f1": 0.6608695652173913,
+      "unsure_share": 0.2588726513569938,
+      "answered_accuracy": 0.9845070422535211,
+      "average_precision": 0.705702520445793,
+      "best_threshold_f1": 0.6765432098765432
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.6,
+      "unsure_share": 0.17200000000000004,
+      "answered_accuracy": 0.9685990338164251,
+      "average_precision": 0.641236025827851,
+      "best_threshold_f1": 0.5999999999999999
+     },
+     "seconds": 49.3
+    }
+   ]
+  },
+  {
+   "tag": "L5",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 13018,
+   "valid_pairs": 4342,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.32,
+    "forced": 0.32,
+    "high": 0.9813141111949997
+   },
+   "fit_seconds": 104.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.328,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.55,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.55,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.094,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.6566265060240963,
+      "unsure_share": 0.08768267223382042,
+      "answered_accuracy": 0.959954233409611,
+      "average_precision": 0.7852497429914567,
+      "best_threshold_f1": 0.7482678983833718
+     },
+     "whole_classifier": {
+      "f1": 0.8337236533957846,
+      "unsure_share": 0.11325678496868474,
+      "answered_accuracy": 0.9835197174808711,
+      "average_precision": 0.887819740579387,
+      "best_threshold_f1": 0.8337236533957846
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.6145833333333334,
+      "unsure_share": 0.11099999999999999,
+      "answered_accuracy": 0.9628796400449944,
+      "average_precision": 0.6868773641118311,
+      "best_threshold_f1": 0.6720647773279352
+     },
+     "seconds": 43.1
+    }
+   ]
+  },
+  {
+   "tag": "L5",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 11887,
+   "valid_pairs": 3965,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.5071163168132751,
+    "forced": 0.5071163168132751,
+    "high": 0.9487179487179487
+   },
+   "fit_seconds": 109.0,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.75,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.754,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.932,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.087,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.553014553014553,
+      "unsure_share": 0.07370257304840822,
+      "answered_accuracy": 0.942090395480226,
+      "average_precision": 0.5120115114562821,
+      "best_threshold_f1": 0.5698113207547171
+     },
+     "whole_classifier": {
+      "f1": 0.582089552238806,
+      "unsure_share": 0.043610989969472325,
+      "answered_accuracy": 0.9388964888280894,
+      "average_precision": 0.6052684134582947,
+      "best_threshold_f1": 0.6393442622950819
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.48375451263537905,
+      "unsure_share": 0.129,
+      "answered_accuracy": 0.939150401836969,
+      "average_precision": 0.43257148101159393,
+      "best_threshold_f1": 0.4912280701754386
+     },
+     "seconds": 25.7
+    }
+   ]
+  },
+  {
+   "tag": "L5",
+   "sources": [
+    "abt-buy",
+    "amazon-google"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 12617,
+   "valid_pairs": 4209,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.38752798879212236,
+    "forced": 0.38752798879212236,
+    "high": 0.9642857142857143
+   },
+   "fit_seconds": 30.3,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.616,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.616,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.011,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.616,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.329,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6187363834422658,
+      "unsure_share": 0.12396290873596871,
+      "answered_accuracy": 0.9715877437325905,
+      "average_precision": 0.6024000274504724,
+      "best_threshold_f1": 0.6214442013129102
+     },
+     "whole_classifier": {
+      "f1": 0.6187363834422658,
+      "unsure_share": 0.12396290873596871,
+      "answered_accuracy": 0.9715877437325905,
+      "average_precision": 0.6024000274504724,
+      "best_threshold_f1": 0.6214442013129102
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5136186770428015,
+      "unsure_share": 0.20299999999999996,
+      "answered_accuracy": 0.9698870765370138,
+      "average_precision": 0.4110909512079667,
+      "best_threshold_f1": 0.5196850393700787
+     },
+     "seconds": 97.7
+    }
+   ]
+  },
+  {
+   "tag": "L5",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3684210526315789,
+    "forced": 0.3684210526315789,
+    "high": 0.9004310985169752
+   },
+   "fit_seconds": 129.1,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.566,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.722,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.268,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.126,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.08614232209737828,
+      "unsure_share": 0.00666666666666671,
+      "answered_accuracy": 0.8930648769574944,
+      "average_precision": 0.3206915032816605,
+      "best_threshold_f1": 0.4120234604105572
+     },
+     "whole_classifier": {
+      "f1": 0.08614232209737828,
+      "unsure_share": 0.00666666666666671,
+      "answered_accuracy": 0.8930648769574944,
+      "average_precision": 0.3206915032816605,
+      "best_threshold_f1": 0.4120234604105572
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.2556390977443609,
+      "unsure_share": 0.025000000000000022,
+      "answered_accuracy": 0.9107692307692308,
+      "average_precision": 0.3467089594841216,
+      "best_threshold_f1": 0.4226415094339623
+     },
+     "seconds": 131.3
+    }
+   ]
+  },
+  {
+   "tag": "L6",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "context": false
+   },
+   "representation": "flat",
+   "train_pairs": 13018,
+   "valid_pairs": 4342,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.27450980392156865,
+    "forced": 0.27450980392156865,
+    "high": 1.0
+   },
+   "fit_seconds": 86.0,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.381,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.381,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.704,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.035,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.6091127098321343,
+      "unsure_share": 0.10490605427974953,
+      "answered_accuracy": 0.9533527696793003,
+      "average_precision": 0.625356129635095,
+      "best_threshold_f1": 0.6373165618448636
+     },
+     "whole_classifier": {
+      "f1": 0.6047516198704104,
+      "unsure_share": 0.13048016701461373,
+      "answered_accuracy": 0.9603841536614646,
+      "average_precision": 0.6028987498199675,
+      "best_threshold_f1": 0.6047516198704104
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5529953917050692,
+      "unsure_share": 0.10599999999999998,
+      "answered_accuracy": 0.9474272930648769,
+      "average_precision": 0.5725760925147423,
+      "best_threshold_f1": 0.584
+     },
+     "seconds": 30.3
+    }
+   ]
+  },
+  {
+   "tag": "L6",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "context": false
+   },
+   "representation": "flat",
+   "train_pairs": 11887,
+   "valid_pairs": 3965,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.5789473684210527,
+    "forced": 0.5789473684210527,
+    "high": 0.9354838709677419
+   },
+   "fit_seconds": 93.2,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.667,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.712,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.91,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.037,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.32207207207207206,
+      "unsure_share": 0.20497165285651986,
+      "answered_accuracy": 0.8902907295666483,
+      "average_precision": 0.2893632695602127,
+      "best_threshold_f1": 0.3640776699029126
+     },
+     "whole_classifier": {
+      "f1": 0.338389731621937,
+      "unsure_share": 0.22328826864369822,
+      "answered_accuracy": 0.9084783829309376,
+      "average_precision": 0.25750080156955796,
+      "best_threshold_f1": 0.35873015873015873
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.32978723404255317,
+      "unsure_share": 0.19699999999999995,
+      "answered_accuracy": 0.8916562889165629,
+      "average_precision": 0.28436942086561773,
+      "best_threshold_f1": 0.35071090047393366
+     },
+     "seconds": 21.1
+    }
+   ]
+  },
+  {
+   "tag": "L6",
+   "sources": [
+    "abt-buy",
+    "amazon-google"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "context": false
+   },
+   "representation": "flat",
+   "train_pairs": 12617,
+   "valid_pairs": 4209,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3130434782608696,
+    "forced": 0.42857142857142855,
+    "high": Infinity
+   },
+   "fit_seconds": 22.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.451,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.451,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.014,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.451,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.093,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.41379310344827586,
+      "unsure_share": 0.2586627623230844,
+      "answered_accuracy": 0.967741935483871,
+      "average_precision": 0.3779773106736261,
+      "best_threshold_f1": 0.4316939890710382
+     },
+     "whole_classifier": {
+      "f1": 0.41379310344827586,
+      "unsure_share": 0.2586627623230844,
+      "answered_accuracy": 0.967741935483871,
+      "average_precision": 0.3779773106736261,
+      "best_threshold_f1": 0.4316939890710382
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4172661870503597,
+      "unsure_share": 0.257,
+      "answered_accuracy": 0.9636608344549125,
+      "average_precision": 0.31716455160390294,
+      "best_threshold_f1": 0.42201834862385323
+     },
+     "seconds": 65.5
+    }
+   ]
+  },
+  {
+   "tag": "L6",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "context": false
+   },
+   "representation": "flat",
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.30434782608695654,
+    "forced": 0.39285714285714285,
+    "high": 0.9166666666666666
+   },
+   "fit_seconds": 118.4,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.375,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.596,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.373,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.027,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.3991640543364681,
+      "unsure_share": 0.0775555555555556,
+      "answered_accuracy": 0.9144784389303782,
+      "average_precision": 0.3825212243417793,
+      "best_threshold_f1": 0.45899470899470896
+     },
+     "whole_classifier": {
+      "f1": 0.3991640543364681,
+      "unsure_share": 0.0775555555555556,
+      "answered_accuracy": 0.9144784389303782,
+      "average_precision": 0.3825212243417793,
+      "best_threshold_f1": 0.45899470899470896
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.37,
+      "unsure_share": 0.08099999999999996,
+      "answered_accuracy": 0.9194776931447225,
+      "average_precision": 0.33299725107784445,
+      "best_threshold_f1": 0.43137254901960786
+     },
+     "seconds": 102.7
+    }
+   ]
+  },
+  {
+   "tag": "L7",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "representation": "flat",
+   "train_pairs": 13018,
+   "valid_pairs": 4342,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.2857142857142857,
+    "forced": 0.2857142857142857,
+    "high": Infinity
+   },
+   "fit_seconds": 71.8,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.314,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.676,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.483,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.314,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.35714285714285715,
+      "unsure_share": 0.04227557411273486,
+      "answered_accuracy": 0.9286103542234332,
+      "average_precision": 0.8222825410494286,
+      "best_threshold_f1": 0.7864077669902912
+     },
+     "whole_classifier": {
+      "f1": 0.7299703264094956,
+      "unsure_share": 0.06837160751565763,
+      "answered_accuracy": 0.9535014005602241,
+      "average_precision": 0.8951669272057157,
+      "best_threshold_f1": 0.8447488584474886
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4689655172413793,
+      "unsure_share": 0.05700000000000005,
+      "answered_accuracy": 0.9374337221633086,
+      "average_precision": 0.7564084649671438,
+      "best_threshold_f1": 0.7582938388625593
+     },
+     "seconds": 49.4
+    }
+   ]
+  },
+  {
+   "tag": "L7",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "representation": "flat",
+   "train_pairs": 11887,
+   "valid_pairs": 3965,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3201515022715475,
+    "forced": 0.3201515022715475,
+    "high": 1.0
+   },
+   "fit_seconds": 102.8,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.9,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.9,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.961,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.57,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5918367346938775,
+      "unsure_share": 0.08853030963802877,
+      "answered_accuracy": 0.9507177033492823,
+      "average_precision": 0.5685111468178895,
+      "best_threshold_f1": 0.6120218579234972
+     },
+     "whole_classifier": {
+      "f1": 0.6393762183235867,
+      "unsure_share": 0.10859136502398603,
+      "answered_accuracy": 0.9623287671232876,
+      "average_precision": 0.590960555787066,
+      "best_threshold_f1": 0.6393762183235867
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5150501672240803,
+      "unsure_share": 0.15400000000000003,
+      "answered_accuracy": 0.9456264775413712,
+      "average_precision": 0.4386351774792765,
+      "best_threshold_f1": 0.5150501672240803
+     },
+     "seconds": 20.6
+    }
+   ]
+  },
+  {
+   "tag": "L7",
+   "sources": [
+    "abt-buy",
+    "amazon-google"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "representation": "flat",
+   "train_pairs": 12617,
+   "valid_pairs": 4209,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3564356435643564,
+    "forced": 0.4,
+    "high": Infinity
+   },
+   "fit_seconds": 24.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.929,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.929,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b6",
+     "truth": false,
+     "p": 0.037,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b5",
+     "truth": false,
+     "p": 0.037,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.558,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.673,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6321626617375231,
+      "unsure_share": 0.1698389458272328,
+      "answered_accuracy": 0.9870664315108759,
+      "average_precision": 0.620141215830524,
+      "best_threshold_f1": 0.6604215456674473
+     },
+     "whole_classifier": {
+      "f1": 0.6321626617375231,
+      "unsure_share": 0.1698389458272328,
+      "answered_accuracy": 0.9870664315108759,
+      "average_precision": 0.620141215830524,
+      "best_threshold_f1": 0.6604215456674473
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5855263157894737,
+      "unsure_share": 0.247,
+      "answered_accuracy": 0.9867197875166003,
+      "average_precision": 0.5308855523759799,
+      "best_threshold_f1": 0.6428571428571428
+     },
+     "seconds": 57.2
+    }
+   ]
+  },
+  {
+   "tag": "L7",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false,
+    "monotone": true
+   },
+   "representation": "flat",
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3333333333333333,
+    "forced": 0.4166666666666667,
+    "high": 0.971235047590068
+   },
+   "fit_seconds": 111.2,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.889,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.904,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.636,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.52,
+     "answer": "unsure",
+     "linked": "unsure"
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.0670391061452514,
+      "unsure_share": 0.007333333333333303,
+      "answered_accuracy": 0.8914260129841056,
+      "average_precision": 0.2871276967293634,
+      "best_threshold_f1": 0.3863874345549738
+     },
+     "whole_classifier": {
+      "f1": 0.0670391061452514,
+      "unsure_share": 0.007333333333333303,
+      "answered_accuracy": 0.8914260129841056,
+      "average_precision": 0.2871276967293634,
+      "best_threshold_f1": 0.3863874345549738
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.16793893129770993,
+      "unsure_share": 0.025000000000000022,
+      "answered_accuracy": 0.9035897435897436,
+      "average_precision": 0.3118606813910613,
+      "best_threshold_f1": 0.4383561643835617
+     },
+     "seconds": 108.2
+    }
+   ]
+  },
+  {
+   "tag": "L9",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "head",
+   "train_pairs": 13018,
+   "valid_pairs": 4342,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.5,
+    "forced": 0.5,
+    "high": 0.9636363636363636
+   },
+   "fit_seconds": 130.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.612,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.32,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.612,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.019,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.3861003861003861,
+      "unsure_share": 0.02713987473903967,
+      "answered_accuracy": 0.9163090128755365,
+      "average_precision": 0.7780314554307823,
+      "best_threshold_f1": 0.743142144638404
+     },
+     "whole_classifier": {
+      "f1": 0.625,
+      "unsure_share": 0.04906054279749483,
+      "answered_accuracy": 0.9390779363336992,
+      "average_precision": 0.8964954656070718,
+      "best_threshold_f1": 0.8509615384615384
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.3582089552238806,
+      "unsure_share": 0.027000000000000024,
+      "answered_accuracy": 0.9157245632065776,
+      "average_precision": 0.7020297930032383,
+      "best_threshold_f1": 0.7137254901960784
+     },
+     "seconds": 42.0
+    }
+   ]
+  },
+  {
+   "tag": "L9",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "head",
+   "train_pairs": 11887,
+   "valid_pairs": 3965,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.47058823529411764,
+    "forced": 0.47058823529411764,
+    "high": 0.9188795776291332
+   },
+   "fit_seconds": 127.3,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.377,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a1-b6",
+     "truth": false,
+     "p": 0.033,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.719,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a3-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b1",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b2",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b3",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.949,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a4-b5",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b6",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.195,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b4",
+     "truth": false,
+     "p": 0.02,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5995893223819302,
+      "unsure_share": 0.06279982555604013,
+      "answered_accuracy": 0.940902745463006,
+      "average_precision": 0.5538547681440152,
+      "best_threshold_f1": 0.6294416243654822
+     },
+     "whole_classifier": {
+      "f1": 0.5761904761904761,
+      "unsure_share": 0.05233318796336672,
+      "answered_accuracy": 0.9410952600092038,
+      "average_precision": 0.6043870808512971,
+      "best_threshold_f1": 0.6285714285714287
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5193798449612403,
+      "unsure_share": 0.09499999999999997,
+      "answered_accuracy": 0.9303867403314917,
+      "average_precision": 0.4465688613799533,
+      "best_threshold_f1": 0.5252525252525252
+     },
+     "seconds": 33.8
+    }
+   ]
+  },
+  {
+   "tag": "L9",
+   "sources": [
+    "abt-buy",
+    "amazon-google"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "head",
+   "train_pairs": 12617,
+   "valid_pairs": 4209,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.4098360655737705,
+    "forced": 0.5952380952380952,
+    "high": 0.9375
+   },
+   "fit_seconds": 32.1,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.447,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.447,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.447,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.265,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6341463414634146,
+      "unsure_share": 0.1171303074670571,
+      "answered_accuracy": 0.9718076285240465,
+      "average_precision": 0.6175747785062323,
+      "best_threshold_f1": 0.6371681415929203
+     },
+     "whole_classifier": {
+      "f1": 0.6341463414634146,
+      "unsure_share": 0.1171303074670571,
+      "answered_accuracy": 0.9718076285240465,
+      "average_precision": 0.6175747785062323,
+      "best_threshold_f1": 0.6371681415929203
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.42272727272727273,
+      "unsure_share": 0.30900000000000005,
+      "answered_accuracy": 0.9811866859623734,
+      "average_precision": 0.6260639987371681,
+      "best_threshold_f1": 0.6444444444444445
+     },
+     "seconds": 263.5
+    }
+   ]
+  },
+  {
+   "tag": "L9",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new2/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "head",
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.47058823529411764,
+    "forced": 0.47058823529411764,
+    "high": 0.9666666666666667
+   },
+   "fit_seconds": 165.0,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.283,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.195,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.442,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.116,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.07865168539325842,
+      "unsure_share": 0.006888888888888944,
+      "answered_accuracy": 0.8925934213470575,
+      "average_precision": 0.32270131969242916,
+      "best_threshold_f1": 0.4200567644276253
+     },
+     "whole_classifier": {
+      "f1": 0.07865168539325842,
+      "unsure_share": 0.006888888888888944,
+      "answered_accuracy": 0.8925934213470575,
+      "average_precision": 0.32270131969242916,
+      "best_threshold_f1": 0.4200567644276253
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.2773722627737226,
+      "unsure_share": 0.029000000000000026,
+      "answered_accuracy": 0.9114315139031925,
+      "average_precision": 0.4146372432896617,
+      "best_threshold_f1": 0.49339207048458145
+     },
+     "seconds": 192.5
+    }
+   ]
+  },
+  {
+   "tag": "L11",
+   "sources": [
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new3/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 13018,
+   "valid_pairs": 4342,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3030523134224549,
+    "forced": 0.3030523134224549,
+    "high": 0.9166660129717794
+   },
+   "fit_seconds": 76.9,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.211,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.462,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.61,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.075,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "abt-buy",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.5639344262295082,
+      "unsure_share": 0.06784968684759918,
+      "answered_accuracy": 0.9501679731243001,
+      "average_precision": 0.7578836164943596,
+      "best_threshold_f1": 0.7352941176470589
+     },
+     "whole_classifier": {
+      "f1": 0.7956989247311828,
+      "unsure_share": 0.08350730688935282,
+      "answered_accuracy": 0.9669703872437357,
+      "average_precision": 0.8613443753783386,
+      "best_threshold_f1": 0.8095238095238095
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5895953757225434,
+      "unsure_share": 0.08299999999999996,
+      "answered_accuracy": 0.955288985823337,
+      "average_precision": 0.7067577766208551,
+      "best_threshold_f1": 0.7234042553191489
+     },
+     "seconds": 29.5
+    }
+   ]
+  },
+  {
+   "tag": "L11",
+   "sources": [
+    "abt-buy",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new3/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 11887,
+   "valid_pairs": 3965,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.5042466723694737,
+    "forced": 0.5042466723694737,
+    "high": 0.9839266710647243
+   },
+   "fit_seconds": 92.5,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.701,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.701,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.944,
+     "answer": "match",
+     "linked": "match"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.096,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "amazon-google",
+     "whole_regime": "short",
+     "whole": {
+      "f1": 0.512720156555773,
+      "unsure_share": 0.06977758395115574,
+      "answered_accuracy": 0.9329582747304266,
+      "average_precision": 0.46817731692262693,
+      "best_threshold_f1": 0.512720156555773
+     },
+     "whole_classifier": {
+      "f1": 0.5635103926096998,
+      "unsure_share": 0.08111644134321849,
+      "answered_accuracy": 0.9454200284765069,
+      "average_precision": 0.5059745736370452,
+      "best_threshold_f1": 0.5661252900232019
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.4693140794223827,
+      "unsure_share": 0.09899999999999998,
+      "answered_accuracy": 0.9200887902330743,
+      "average_precision": 0.41850748393036274,
+      "best_threshold_f1": 0.4693140794223826
+     },
+     "seconds": 21.1
+    }
+   ]
+  },
+  {
+   "tag": "L11",
+   "sources": [
+    "abt-buy",
+    "amazon-google"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new3/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 12617,
+   "valid_pairs": 4209,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.3,
+    "forced": 0.41074157198836425,
+    "high": 0.9583333333333334
+   },
+   "fit_seconds": 22.1,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.519,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.519,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.643,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.186,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "walmart-amazon",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.6517412935323383,
+      "unsure_share": 0.12249877989263058,
+      "answered_accuracy": 0.9710789766407119,
+      "average_precision": 0.5986587714329903,
+      "best_threshold_f1": 0.6526806526806527
+     },
+     "whole_classifier": {
+      "f1": 0.6517412935323383,
+      "unsure_share": 0.12249877989263058,
+      "answered_accuracy": 0.9710789766407119,
+      "average_precision": 0.5986587714329903,
+      "best_threshold_f1": 0.6526806526806527
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.5098039215686274,
+      "unsure_share": 0.19299999999999995,
+      "answered_accuracy": 0.9677819083023544,
+      "average_precision": 0.400851505066321,
+      "best_threshold_f1": 0.5179282868525896
+     },
+     "seconds": 53.6
+    }
+   ]
+  },
+  {
+   "tag": "L11",
+   "sources": [
+    "abt-buy",
+    "amazon-google",
+    "walmart-amazon"
+   ],
+   "joinless": "/tmp/claude-0/s/723161851371/scratchpad/general/new3/joinless/__init__.py",
+   "seed": 0,
+   "cap": null,
+   "valid_cap": null,
+   "options": {
+    "known_entities": false,
+    "entity_classifier": false
+   },
+   "representation": "flat",
+   "train_pairs": 18761,
+   "valid_pairs": 6258,
+   "known_entities": false,
+   "entity_classifier": false,
+   "thresholds": {
+    "low": 0.4117647058823529,
+    "forced": 0.4117647058823529,
+    "high": 0.9101308142989443
+   },
+   "fit_seconds": 103.3,
+   "demo": [
+    {
+     "pair": "a1-b2",
+     "truth": true,
+     "p": 0.625,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a2-b1",
+     "truth": true,
+     "p": 0.635,
+     "answer": "unsure",
+     "linked": "unsure"
+    },
+    {
+     "pair": "a4-b4",
+     "truth": true,
+     "p": 0.268,
+     "answer": "non-match",
+     "linked": null
+    },
+    {
+     "pair": "a5-b3",
+     "truth": false,
+     "p": 0.056,
+     "answer": "non-match",
+     "linked": null
+    }
+   ],
+   "heldout": [
+    {
+     "in_domain": false,
+     "holdout": "wdc-products",
+     "whole_regime": "whole",
+     "whole": {
+      "f1": 0.1388888888888889,
+      "unsure_share": 0.01533333333333331,
+      "answered_accuracy": 0.8957345971563981,
+      "average_precision": 0.36479533218495813,
+      "best_threshold_f1": 0.45070422535211274
+     },
+     "whole_classifier": {
+      "f1": 0.1388888888888889,
+      "unsure_share": 0.01533333333333331,
+      "answered_accuracy": 0.8957345971563981,
+      "average_precision": 0.36479533218495813,
+      "best_threshold_f1": 0.45070422535211274
+     },
+     "small": {
+      "pairs": 1000,
+      "f1": 0.27450980392156865,
+      "unsure_share": 0.052000000000000046,
+      "answered_accuracy": 0.9145569620253164,
+      "average_precision": 0.32759660869159196,
+      "best_threshold_f1": 0.4426229508196721
+     },
+     "seconds": 111.0
+    }
+   ]
+  }
+ ]
+}

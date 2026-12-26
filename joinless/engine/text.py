@@ -25,6 +25,9 @@ _SEPARATORS = re.compile(r"[-_./]")
 _RAW_TOKEN = re.compile(r"[a-z0-9]+(?:[-_./][a-z0-9]+)*")
 _NON_WORD = re.compile(r"[^\w.]+|(?<!\d)\.|\.(?!\d)|_")
 _PURE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# A number with a decimal part after a short word is a price or a size, not the rest
+# of a model number ("blue 199.99").
+_DECIMAL = re.compile(r"\d+\.\d+")
 _HAS_LETTER = re.compile(r"[a-z]")
 _HAS_DIGIT = re.compile(r"\d")
 
@@ -43,6 +46,7 @@ _UNITS: dict[str, tuple[str, float]] = {
     "m": ("mm", 1000.0),
     "in": ("in", 1.0),
     "inch": ("in", 1.0),
+    "inches": ("in", 1.0),
     "g": ("g", 1.0),
     "kg": ("g", 1000.0),
     "lb": ("lb", 1.0),
@@ -53,6 +57,8 @@ _UNITS: dict[str, tuple[str, float]] = {
     "w": ("w", 1.0),
     "mah": ("mah", 1.0),
     "mp": ("mp", 1.0),
+    "megapixel": ("mp", 1.0),
+    "megapixels": ("mp", 1.0),
     "x": ("x", 1.0),
 }
 _MEASURE = re.compile(
@@ -64,6 +70,13 @@ _NOT_PREFIXES = frozenset(
     {"a", "an", "and", "as", "at", "by", "for", "from", "in", "is", "it", "its", "new"}
     | {"of", "on", "or", "the", "to", "with"}
 )
+
+# Short words that follow a model number in prose and are never its suffix.
+_NOT_SUFFIXES = frozenset({"a", "an", "as", "at", "by", "in", "of", "on", "or", "to"})
+_SUFFIX_MAX = 2
+# A model number ending in a letter or two after its digits: "qx1100is", "ab12b".
+_SUFFIXED = re.compile(rf"([a-z0-9]*[a-z][a-z0-9]*\d)([a-z]{{1,{_SUFFIX_MAX}}})")
+_QUANTITY = re.compile(r"[\d.]+(?:e[+-]\d+)?([a-z]+)")
 
 _DATE_FORMATS = (
     "%m/%d/%Y",
@@ -124,7 +137,7 @@ def _scan(text: str) -> tuple[frozenset[str], frozenset[str]]:
     for position, token in enumerate(raw):
         following = raw[position + 1] if position + 1 < len(raw) else ""
         if _PURE_NUMBER.fullmatch(token):
-            measured = _measure(token + following)
+            measured = _measure(token + following) if following.isalpha() else None
             numbers.add(measured or _number_text(float(token)))
             if measured is None and _is_code(token):
                 codes.add(token)
@@ -140,13 +153,37 @@ def _scan(text: str) -> tuple[frozenset[str], frozenset[str]]:
                 token.isalpha()
                 and len(token) <= _SHORT_PREFIX_MAX
                 and token not in _NOT_PREFIXES
+                and not _DECIMAL.fullmatch(following)
                 and _is_code("".join(_SEPARATORS.split(following)))
             ):
                 codes.add(token + "".join(_SEPARATORS.split(following)))
             continue
         codes.add(joined)
         codes.update(p for p in parts if p != joined and _is_code(p))
+        codes.update(_suffixed(joined, following))
     return frozenset(codes), frozenset(numbers)
+
+
+def _suffixed(code: str, following: str) -> set[str]:
+    """The other spelling of a model number with a short letter suffix.
+
+    A suffix of a letter or two is written joined on one list and apart on another
+    ("QX1100IS", "QX1100 IS"). The apart spelling also gives the joined one, and the
+    joined spelling also gives its stem, so the two spellings carry the same codes,
+    while two suffixes of one stem ("QX1100B", "QX1100C") still differ.
+    """
+    out = set()
+    stem = _SUFFIXED.fullmatch(code)
+    if stem is not None:
+        out.add(stem.group(1))
+    if (
+        code[-1].isdigit()
+        and following.isalpha()
+        and len(following) <= _SUFFIX_MAX
+        and following not in _NOT_SUFFIXES
+    ):
+        out.add(code + following)
+    return out
 
 
 def extract_codes(text: str) -> frozenset[str]:
@@ -212,3 +249,18 @@ def parse_date(value: object) -> float | None:
         except ValueError:
             continue
     return None
+
+
+def quantities_by_unit(numbers: frozenset[str]) -> dict[str, frozenset[str]]:
+    """The quantities of :func:`extract_numbers` that carry a unit, by unit.
+
+    Bare numbers (prices, years, counts) are left out: two listings of one product
+    often differ in price, while two that state different capacities, sizes or
+    resolutions in the same unit ("8gb", "16gb") are different products.
+    """
+    grouped: dict[str, set[str]] = {}
+    for number in numbers:
+        unit = _QUANTITY.fullmatch(number)
+        if unit is not None:
+            grouped.setdefault(unit.group(1), set()).add(number)
+    return {unit: frozenset(values) for unit, values in grouped.items()}

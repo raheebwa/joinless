@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from joinless.engine import FieldSpec, Schema
-from joinless.engine.features import FeatureSpace
+from joinless.engine.features import FeatureSpace, monotone_direction
 
 
 def _features(
@@ -145,6 +145,39 @@ def test_words_and_quantities_found_on_one_side_only_are_counted_per_side() -> N
     # "500gb" left; "1tb", "2", "pack" right.
     assert row["title__token_unmatched_min"] == 1
     assert row["title__token_unmatched_max"] == 3
+
+
+def test_quantities_in_one_unit_that_differ_are_a_conflict_whatever_the_price() -> None:
+    capacity, size, same = _features(
+        TITLE,
+        [
+            {"id": 1, "title": "Varokin player 8GB silver 149.00"},
+        ],
+        [
+            {"id": 2, "title": "Varokin player 16 GB silver 149.00"},
+            {"id": 3, "title": "Varokin player 52 inch silver 199.00"},
+            {"id": 4, "title": "Varokin player 8 gb silver 99.00"},
+        ],
+    )
+    assert capacity["title__qty_conflict"] == 1
+    assert capacity["title__qty_agree"] == 0
+    # No unit stated on both sides: nothing to disagree about.
+    assert size["title__qty_units_shared"] == 0
+    assert size["title__qty_conflict"] == 0
+    assert same["title__qty_conflict"] == 0
+    assert same["title__qty_agree"] == 1
+    assert same["all__qty_agree"] == 1
+
+
+def test_quantity_features_are_unknown_for_a_missing_value() -> None:
+    (row,) = _features(
+        Schema([FieldSpec("title", kind="name"), FieldSpec("note", kind="text")]),
+        [{"id": 1, "title": "Varokin player 8GB", "note": None}],
+        [{"id": 2, "title": "Varokin player 8GB", "note": "16GB"}],
+    )
+    assert math.isnan(row["note__qty_conflict"])
+    assert row["all__qty_conflict"] == 0
+    assert row["all__qty_agree"] == 1
 
 
 def test_an_unmatched_rare_word_weighs_more_than_an_unmatched_common_one() -> None:
@@ -395,3 +428,24 @@ def test_the_context_says_how_many_records_each_list_held() -> None:
     rows = _features(CATALOGUE, LEFT, RIGHT[:2])
     assert {r["all__context_records_min"] for r in rows} == {2}
     assert {r["all__context_records_max"] for r in rows} == {6}
+
+
+def test_similarities_rise_with_a_match_and_conflicts_fall_and_the_rest_is_free() -> (
+    None
+):
+    schema = Schema([FieldSpec("title", kind="name"), FieldSpec("price", "number")])
+    rows = [{"id": 1, "title": "Varokin AB-123 8GB", "price": 1}]
+    names = FeatureSpace(schema).fit(rows, rows).names
+    directions = {name: monotone_direction(name) for name in names}
+    assert set(directions.values()) == {-1, 0, 1}
+    for rising in ("title__tfidf_char", "all__code_shared", "all__context_char_min"):
+        assert directions[rising] == 1
+    for falling in ("all__qty_conflict", "title__code_conflict", "price__rel_diff"):
+        assert directions[falling] == -1
+    for free in (
+        "title__missing_left",
+        "title__code_near_miss",
+        "all__qty_units_shared",
+    ):
+        assert directions[free] == 0
+    assert directions["all__context_alternatives_min"] == 0

@@ -3,9 +3,18 @@
 
 Every record is flattened to one text field (all values but the id, joined), so the
 model applies to any two lists whatever their columns. It is fitted on the training
-pairs of the Abt-Buy product benchmark and calibrated on its validation pairs;
-test pairs are never read. The output is a pickle, so it must be built with the same
+pairs of the Abt-Buy product benchmark and calibrated on its validation pairs; test
+pairs are never read. The output is a pickle, so it must be built with the same
 scikit-learn version the page's Pyodide ships (see demo/README.md).
+
+Sources and settings were chosen by leave-one-benchmark-out transfer, not by the
+page's sample (``benchmarks/public/experiments/transfer.md``):
+
+- label memory and the entity classifier are off. Both describe the records of the
+  training lists, and a pasted list holds none of them; with them on, the model
+  answered 41-46% of the pairs of an unseen benchmark ``unsure`` in short lists.
+- Abt-Buy alone. Adding Amazon-Google or Walmart-Amazon did not raise F1 on the
+  benchmark left out, and adding WDC Products lowered it on every other one.
 
     python demo/build_model.py /root/jl-data demo/site/model.jl
 """
@@ -20,6 +29,7 @@ from typing import Any
 from joinless.engine import FieldSpec, Matcher, Schema
 
 SOURCES = ("abt-buy",)
+OPTIONS: dict[str, Any] = {"known_entities": False, "entity_classifier": False}
 
 
 def flatten(record: dict[str, Any]) -> str:
@@ -52,7 +62,7 @@ def main(data: Path, out: Path, sources: tuple[str, ...] = SOURCES) -> None:
                         int(p["label"]),
                     )
                 )
-    matcher = Matcher(Schema([FieldSpec("record", kind="text")]))
+    matcher = Matcher(Schema([FieldSpec("record", kind="text")]), **OPTIONS)
     matcher.fit(left, right, train, valid)
     matcher.save(out)
     print(matcher.thresholds)
