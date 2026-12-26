@@ -26,6 +26,8 @@ from joinless.engine.io import (
     write_jsonl,
 )
 from joinless.engine.matcher import Matcher, ScoredPair
+from joinless.engine.sanctions.screen import Screener, overall_decision
+from joinless.engine.sanctions.watchlist import load_watchlist
 from joinless.engine.schema import FieldSpec, Schema
 
 
@@ -116,4 +118,22 @@ def score(args: argparse.Namespace) -> int:
     pairs = read_pairs(args.pairs, labelled=False)
     counts = _emit(args.out, matcher.score_pairs(left, right, pairs))
     print(_summary(counts), file=sys.stderr)
+    return 0
+
+
+@_refusing
+def screen(args: argparse.Namespace) -> int:
+    screener = Screener([e for path in args.watchlist for e in load_watchlist(path)])
+    hits = screener.screen(
+        args.name,
+        birth_date=args.birth_date,
+        country=args.country,
+        kind=args.kind,
+        limit=args.limit,
+    )
+    result = {
+        "decision": str(overall_decision(hits)),
+        "hits": [h.to_dict() for h in hits],
+    }
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

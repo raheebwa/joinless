@@ -1555,6 +1555,34 @@ def _add_engine_parsers(subparsers: Any) -> None:
         "--out", type=Path, help="JSON Lines file to write (default: standard output)."
     )
 
+    screen_parser = engine_sub.add_parser(
+        "screen",
+        help="Screen one name against sanctions lists held in local files.",
+        description=(
+            "Print the decision (match, unsure or non-match) and the hits, with "
+            "reasons, as JSON. Reads the lists from disk; makes no network call."
+        ),
+    )
+    screen_parser.add_argument("name", help="The person or organisation name.")
+    screen_parser.add_argument(
+        "--watchlist",
+        type=Path,
+        action="append",
+        required=True,
+        help="List file or directory (repeatable), e.g. the fetch script's cache.",
+    )
+    screen_parser.add_argument("--birth-date", help="YYYY-MM-DD or YYYY.")
+    screen_parser.add_argument("--country", help="Nationality or country of residence.")
+    screen_parser.add_argument(
+        "--kind", choices=("person", "organization", "vessel", "aircraft")
+    )
+    screen_parser.add_argument(
+        "--limit",
+        type=int,
+        default=10,
+        help="Most hits to print (default: %(default)s).",
+    )
+
     serve_parser = subparsers.add_parser(
         "serve",
         help="Run the self-hosted HTTP server (localhost by default).",

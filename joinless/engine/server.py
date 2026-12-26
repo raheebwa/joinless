@@ -49,9 +49,8 @@ from typing import Any
 
 from joinless.engine.io import InputError, scored_to_dict
 from joinless.engine.matcher import Matcher
-from joinless.engine.sanctions.screen import Screener
+from joinless.engine.sanctions.screen import Screener, overall_decision
 from joinless.engine.sanctions.watchlist import WatchlistError, load_watchlist
-from joinless.engine.thresholds import Decision
 
 _GET = {"/healthz", "/v1/model"}
 _POST = {"/v1/score", "/v1/link", "/v1/screen"}
@@ -207,12 +206,10 @@ class Service:
             limit=limit,
             include_non_matches=_optional(body, "include_non_matches", bool, False),
         )
-        decisions = {h.decision for h in hits}
-        overall = next(
-            (d for d in (Decision.MATCH, Decision.UNSURE) if d in decisions),
-            Decision.NON_MATCH,
-        )
-        return {"decision": str(overall), "hits": [h.to_dict() for h in hits]}
+        return {
+            "decision": str(overall_decision(hits)),
+            "hits": [h.to_dict() for h in hits],
+        }
 
 
 def make_server(

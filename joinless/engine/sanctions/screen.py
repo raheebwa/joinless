@@ -270,6 +270,15 @@ class Screener:
         )
 
 
+def overall_decision(hits: Sequence[Hit]) -> Decision:
+    """``match`` if any hit is a match, else ``unsure`` if any is, else ``non-match``."""
+    decisions = {h.decision for h in hits}
+    for decision in (Decision.MATCH, Decision.UNSURE):
+        if decision in decisions:
+            return decision
+    return Decision.NON_MATCH
+
+
 def _date_evidence(
     query: BirthDate, listed: Sequence[BirthDate]
 ) -> tuple[float, str | None]:

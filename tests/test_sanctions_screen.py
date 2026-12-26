@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from joinless.engine import Decision
-from joinless.engine.sanctions.screen import Hit, Screener
+from joinless.engine.sanctions.screen import Hit, Screener, overall_decision
 from joinless.engine.sanctions.watchlist import BirthDate, Entry
 
 ENTRIES = [
@@ -244,3 +244,10 @@ def test_numbered_names_are_found_and_unreadable_aliases_are_skipped() -> None:
     screener = Screener(entries)
     assert screener.describe()["names"] == 1
     assert _top(screener.screen("QUILMET 7741")).entry_id == "v:1"
+
+
+def test_the_overall_answer_is_the_strongest_hit(screener: Screener) -> None:
+    unsure = screener.screen("Tarek Omar Velloni", birth_date="1990")
+    assert overall_decision(unsure) is Decision.UNSURE
+    assert overall_decision(screener.screen("Tarek Omar Velloni")) is Decision.MATCH
+    assert overall_decision([]) is Decision.NON_MATCH
