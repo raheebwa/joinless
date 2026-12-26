@@ -7,7 +7,8 @@ isotonic regression on the validation pairs, and fits the three-answer threshold
 :mod:`joinless.engine.thresholds` on the same calibrated validation scores. Test pairs
 are never seen.
 
-With ``known_entities`` (by default, when it ranks the validation pairs better) the
+With ``known_entities`` (by default, when it ranks the validation pairs better, and
+reliably so: on at least 95% of bootstrap resamples of them, see :func:`win_share`) the
 classifier also reads what the training labels say about the records of a pair
 (:mod:`joinless.engine.memory`): training pairs are described cross-fitted, validation
 and later pairs against the memory of every training pair.
@@ -46,6 +47,30 @@ Array = np.ndarray[Any, Any]
 
 _FORMAT = "joinless.engine.Matcher/1"
 _PAIR_CHUNK = 50_000
+_RESAMPLES = 200
+_RELIABLE_WIN = 0.95
+
+
+def win_share(
+    labels: Array, challenger: Array, incumbent: Array, *, seed: int = 0
+) -> float:
+    """The share of bootstrap resamples of the pairs on which ``challenger`` ranks
+    them strictly better than ``incumbent``, by average precision.
+
+    A paired bootstrap: each resample draws the same pairs for both scores. A gain
+    that rests on a handful of pairs wins only on the resamples that draw them.
+    """
+    rng = np.random.default_rng(seed)
+    wins = 0
+    for _ in range(_RESAMPLES):
+        drawn = rng.integers(0, len(labels), len(labels))
+        if labels[drawn].min() == labels[drawn].max():
+            continue
+        wins += int(
+            average_precision_score(labels[drawn], challenger[drawn])
+            > average_precision_score(labels[drawn], incumbent[drawn])
+        )
+    return wins / _RESAMPLES
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +141,7 @@ class Matcher:
         self.entities: KnownEntities | None = None
         self.memory: Memory | None = None
         self.selection: tuple[float, float] | None = None
+        self.memory_win_share: float | None = None
         self.features: FeatureSpace | None = None
         self.classifier: HistGradientBoostingClassifier | None = None
         self.calibrator: IsotonicRegression | None = None
@@ -145,6 +171,7 @@ class Matcher:
         classifier.fit(x_train, y_train)
         raw = classifier.predict_proba(x_valid)[:, 1]
         self.entities, self.memory, self.selection = None, None, None
+        self.memory_win_share = None
         if self.known_entities is not False:
             entities = KnownEntities(self.schema).fit(left, right)
             sa, sb = entities.sides(left, right)
@@ -165,15 +192,23 @@ class Matcher:
             recalled = remembering.predict_proba(
                 np.column_stack([x_valid, entities.compute(memory, sa, sb, vl, vr)])
             )[:, 1]
+            keep = True
             if self.known_entities is None:
                 # Memory helps where records recur between labelled and scored pairs,
                 # and is noise where they do not: keep it only if it ranks the
-                # validation pairs better.
+                # validation pairs better, and not by the luck of a few pairs.
                 self.selection = (
                     float(average_precision_score(y_valid, recalled)),
                     float(average_precision_score(y_valid, raw)),
                 )
-            if self.selection is None or self.selection[0] > self.selection[1]:
+                self.memory_win_share = win_share(
+                    y_valid, recalled, raw, seed=self.random_state
+                )
+                keep = (
+                    self.selection[0] > self.selection[1]
+                    and self.memory_win_share >= _RELIABLE_WIN
+                )
+            if keep:
                 classifier, raw = remembering, recalled
                 self.entities, self.memory = entities, memory
         calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")

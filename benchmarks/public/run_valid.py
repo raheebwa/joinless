@@ -127,6 +127,7 @@ def run(directory: Path, seed: int = 0, blocking: bool = True) -> dict[str, Any]
         "known_entities": {
             "used": matcher.uses_known_entities,
             "valid_average_precision_with_without": matcher.selection,
+            "win_share": matcher.memory_win_share,
         },
         "valid": _f1(forced, truth),
         "valid_crossfit": {"f1": crossfit},

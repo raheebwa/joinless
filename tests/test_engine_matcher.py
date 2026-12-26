@@ -8,11 +8,13 @@ import math
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pytest
 from _engine_catalogue import Catalogue, build_catalogue
 
 from joinless.engine import Decision, FieldSpec, Matcher, Schema, ScoredPair
 from joinless.engine.blocking import blocking_recall
+from joinless.engine.matcher import win_share
 
 
 @pytest.fixture(scope="module")
@@ -325,5 +327,37 @@ def test_by_default_memory_is_kept_only_when_it_ranks_validation_pairs_better(
     catalogue: Catalogue, fitted: Matcher
 ) -> None:
     assert fitted.selection is not None
+    assert fitted.memory_win_share is not None
     with_memory, without = fitted.selection
-    assert fitted.uses_known_entities == (with_memory > without)
+    assert fitted.uses_known_entities == (
+        with_memory > without and fitted.memory_win_share >= 0.95
+    )
+
+
+def test_scores_that_rank_better_win_on_every_resample_and_equal_ones_on_none() -> None:
+    rng = np.random.default_rng(0)
+    labels = np.r_[np.ones(50), np.zeros(150)].astype(int)
+    noise = rng.normal(size=len(labels))
+    weak, strong = labels + 2 * noise, labels + 0.2 * noise
+    assert win_share(labels, strong, weak, seed=0) == 1.0
+    assert win_share(labels, weak, strong, seed=0) == 0.0
+    assert win_share(labels, weak, weak.copy(), seed=0) == 0.0
+
+
+def test_a_ranking_better_by_a_hair_does_not_win_reliably() -> None:
+    rng = np.random.default_rng(1)
+    labels = np.r_[np.ones(50), np.zeros(150)].astype(int)
+    scores = labels + 1.5 * rng.normal(size=len(labels))
+    # One negative moved from just above a match to just below it.
+    order = np.argsort(-scores)
+    k = next(k for k in range(1, len(order)) if labels[order[k - 1]] < labels[order[k]])
+    hair = scores.copy()
+    hair[order[k - 1]] = scores[order[k]] - 1e-9
+    share = win_share(labels, hair, scores, seed=0)
+    assert 0.0 < share < 0.95
+
+
+def test_on_two_pairs_even_a_perfect_ranking_cannot_win_reliably() -> None:
+    labels = np.array([1, 0])
+    perfect, inverted = np.array([0.9, 0.1]), np.array([0.1, 0.9])
+    assert win_share(labels, perfect, inverted, seed=0) < 0.95
