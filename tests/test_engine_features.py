@@ -147,6 +147,39 @@ def test_words_and_quantities_found_on_one_side_only_are_counted_per_side() -> N
     assert row["title__token_unmatched_max"] == 3
 
 
+def test_quantities_in_one_unit_that_differ_are_a_conflict_whatever_the_price() -> None:
+    capacity, size, same = _features(
+        TITLE,
+        [
+            {"id": 1, "title": "Varokin player 8GB silver 149.00"},
+        ],
+        [
+            {"id": 2, "title": "Varokin player 16 GB silver 149.00"},
+            {"id": 3, "title": "Varokin player 52 inch silver 199.00"},
+            {"id": 4, "title": "Varokin player 8 gb silver 99.00"},
+        ],
+    )
+    assert capacity["title__qty_conflict"] == 1
+    assert capacity["title__qty_agree"] == 0
+    # No unit stated on both sides: nothing to disagree about.
+    assert size["title__qty_units_shared"] == 0
+    assert size["title__qty_conflict"] == 0
+    assert same["title__qty_conflict"] == 0
+    assert same["title__qty_agree"] == 1
+    assert same["all__qty_agree"] == 1
+
+
+def test_quantity_features_are_unknown_for_a_missing_value() -> None:
+    (row,) = _features(
+        Schema([FieldSpec("title", kind="name"), FieldSpec("note", kind="text")]),
+        [{"id": 1, "title": "Varokin player 8GB", "note": None}],
+        [{"id": 2, "title": "Varokin player 8GB", "note": "16GB"}],
+    )
+    assert math.isnan(row["note__qty_conflict"])
+    assert row["all__qty_conflict"] == 0
+    assert row["all__qty_agree"] == 1
+
+
 def test_an_unmatched_rare_word_weighs_more_than_an_unmatched_common_one() -> None:
     common = [{"id": i, "title": f"Ostrelo item{i} edition"} for i in range(3, 12)]
     rows = _features(
