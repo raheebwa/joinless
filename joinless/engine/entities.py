@@ -260,6 +260,9 @@ class EntityClassifier:
         self.attributes = (
             TfidfVectorizer(
                 analyzer=attribute_tokens,
+                # A capacity that many products share ("16gb") still tells this
+                # product from its sibling ("32gb"), so it is not discounted.
+                use_idf=False,
                 sublinear_tf=True,
                 max_features=self.max_features,
                 dtype=np.float32,
