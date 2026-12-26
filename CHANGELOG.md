@@ -27,7 +27,10 @@ warns nobody.
   the memory of known entities (resemblance to labelled records, direct links) and
   an entity classifier, one linear SVM per known entity, fitted out of fold, that
   reads another language's units and product words through a small multilingual
-  lexicon ([wdc.md](benchmarks/public/experiments/wdc.md)).
+  lexicon ([wdc.md](benchmarks/public/experiments/wdc.md)). It also reads the words
+  that carry a number (`64gb`, `eap115`, `64 gb` joined) as a view of their own, so
+  that siblings one capacity or model number apart are told apart
+  ([round4.md](benchmarks/public/experiments/round4.md)).
 - A block is kept only when it adds reliably to the others: the mixes are tried by
   validation average precision, and a mix must beat every simpler mix it contains
   on at least 95% of paired bootstrap resamples of the validation pairs
