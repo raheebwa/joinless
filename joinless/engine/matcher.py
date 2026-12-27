@@ -48,6 +48,19 @@ probability and conflicts only lower it, so a quirk of one source cannot be lear
 ``context=False`` drops the context features, whose meaning depends on how dense a
 list is in near-duplicates: a pair then scores the same whatever else its lists hold.
 
+**A second opinion (optional).** Given a ``judge`` (:mod:`joinless.engine.arbiter`:
+a frozen local language model, never trained here and never hosted), ``fit`` asks it
+about the validation pairs whose out-of-fold calibrated probability lies in
+``arbiter_band``, fits a logistic regression over both answers, and keeps it only if
+the combined probabilities, cut at thresholds fitted out of fold, reach a higher F1
+than the engine's alone on at least 95% of paired bootstrap resamples
+(:attr:`Matcher.arbiter_win`). Not average precision, as for the blocks: a weak judge
+breaks the ties within the engine's calibration steps and raises it while lowering
+F1 (Walmart-Amazon: AP 0.934 to 0.938, F1 89.4 to 87.8). The
+whole-table thresholds are then refitted on the combined, out-of-fold probabilities.
+At scoring time only whole-table pairs inside the band are sent to the judge. Off by
+default: the judge costs seconds per pair.
+
 ``link`` runs blocking (:mod:`joinless.engine.blocking`), scores every candidate, and
 optionally keeps one link per record (:mod:`joinless.engine.assign`). It returns every
 candidate not answered ``non-match`` by the thresholds; a pair that loses a one-to-one
@@ -73,6 +86,7 @@ from sklearn.metrics import average_precision_score
 from sklearn.model_selection import StratifiedKFold
 
 from joinless.engine import assign
+from joinless.engine.arbiter import Arbiter, Judge, f1_win_share, forced_out_of_fold
 from joinless.engine.calibration import Calibrator
 from joinless.engine.entities import EntityClassifier, EntitySide
 from joinless.engine.features import FeatureSpace, Prepared, monotone_direction
@@ -230,6 +244,8 @@ class Matcher:
         min_calibration_points: int = 10,
         calibration_folds: int = 5,
         random_state: int = 0,
+        judge: Judge | None = None,
+        arbiter_band: tuple[float, float] = (0.05, 0.95),
     ) -> None:
         self.schema = schema
         self.target_precision = target_precision
@@ -258,6 +274,10 @@ class Matcher:
         self.min_calibration_points = min_calibration_points
         self.calibration_folds = calibration_folds
         self.random_state = random_state
+        self.judge = judge
+        self.arbiter_band = arbiter_band
+        self.arbiter: Arbiter | None = None
+        self.arbiter_win: float | None = None
         self.entities: KnownEntities | None = None
         self.memory: Memory | None = None
         self.classes: EntityClassifier | None = None
@@ -368,7 +388,10 @@ class Matcher:
             (entities, memory) if "memory" in best.blocks else (None, None)
         )
         self.classes = classifier if "classifier" in best.blocks else None
-        calibrator, self._thresholds = self._calibrate(raw, y_valid)
+        calibrator, self._thresholds, honest = self._calibrate(raw, y_valid)
+        self.arbiter, self.arbiter_win = None, None
+        if self.judge is not None:
+            self._fit_arbiter(self.judge, lt, rt, vl, vr, honest, y_valid)
         self.features, self.classifier, self.calibrator = (
             features,
             model,
@@ -441,7 +464,7 @@ class Matcher:
         )
         classifier.fit(x_fit, y_train[rows])
         raw = classifier.predict_proba(x_check)[:, 1]
-        calibrator, thresholds = self._calibrate(raw, y_valid[of_check])
+        calibrator, thresholds, _ = self._calibrate(raw, y_valid[of_check])
         return _Regime(classifier, calibrator, thresholds, columns)
 
     def _classifier(
@@ -456,8 +479,11 @@ class Matcher:
             params["monotonic_cst"] = directions + [0] * extra
         return HistGradientBoostingClassifier(**params)
 
-    def _calibrate(self, raw: Array, labels: Array) -> tuple[Calibrator, Thresholds]:
-        """A calibration of ``raw`` on ``labels``, and thresholds fitted out of fold.
+    def _calibrate(
+        self, raw: Array, labels: Array
+    ) -> tuple[Calibrator, Thresholds, Array]:
+        """A calibration of ``raw`` on ``labels``, thresholds fitted out of fold, and
+        the out-of-fold probabilities they were fitted on.
 
         Calibrated in-sample, nearly separable validation pairs look perfectly
         separated and all three thresholds can land on one step. Each pair is instead
@@ -477,7 +503,71 @@ class Matcher:
         thresholds = Thresholds.fit(
             honest, labels, target_precision=self.target_precision
         )
-        return calibrator, thresholds
+        return calibrator, thresholds, honest
+
+    def _fit_arbiter(
+        self,
+        judge: Judge,
+        lt: _Table,
+        rt: _Table,
+        vl: Array,
+        vr: Array,
+        honest: Array,
+        labels: Array,
+    ) -> None:
+        """Ask the judge about the in-band validation pairs, and keep the arbiter only
+        if its forced labels, thresholds fitted out of fold, reach a higher F1 than the
+        engine's alone on at least 95% of paired bootstrap resamples
+        (:func:`~joinless.engine.arbiter.f1_win_share`); its thresholds then replace
+        the whole-table ones."""
+        low, high = self.arbiter_band
+        arbiter = Arbiter(
+            low, high, folds=self.calibration_folds, seed=self.random_state
+        )
+        band = arbiter.inside(honest)
+        asked = [
+            (lt.records[i], rt.records[j])
+            for i, j in zip(vl[band].tolist(), vr[band].tolist(), strict=True)
+        ]
+        try:
+            combined = arbiter.fit(honest, judge.judge(asked), labels)
+        except ValueError:
+            return
+        folds = min(self.calibration_folds, int(labels.sum()), int((1 - labels).sum()))
+        seed = self.random_state
+        self.arbiter_win = f1_win_share(
+            labels,
+            forced_out_of_fold(combined, labels, folds=folds, seed=seed),
+            forced_out_of_fold(honest, labels, folds=folds, seed=seed),
+            seed=seed,
+        )
+        if self.arbiter_win >= _RELIABLE_WIN:
+            self.arbiter = arbiter
+            self._thresholds = Thresholds.fit(
+                combined, labels, target_precision=self.target_precision
+            )
+
+    def _arbitrate(
+        self,
+        regime: _Regime,
+        lt: _Table,
+        rt: _Table,
+        li: Array,
+        ri: Array,
+        probabilities: Array,
+    ) -> Array:
+        """Whole-table probabilities with the in-band ones combined with the judge's.
+
+        Short lists keep the short-list classifier's own answer: the arbiter was
+        fitted on whole-table probabilities."""
+        if self.arbiter is None or self.judge is None or regime is self.short:
+            return probabilities
+        band = self.arbiter.inside(probabilities)
+        asked = [
+            (lt.records[i], rt.records[j])
+            for i, j in zip(li[band].tolist(), ri[band].tolist(), strict=True)
+        ]
+        return self.arbiter.combine(probabilities, self.judge.judge(asked))
 
     @staticmethod
     def _rows(
@@ -672,7 +762,9 @@ class Matcher:
         # which other pairs were asked about.
         a, b = features.prepare(left, "left"), features.prepare(right, "right")
         probabilities = self._probabilities(a, b, li, ri, self._sides(left, right))
-        thresholds = self._regime(a, b).thresholds
+        regime = self._regime(a, b)
+        probabilities = self._arbitrate(regime, lt, rt, li, ri, probabilities)
+        thresholds = regime.thresholds
         return [
             self._scored(thresholds, p[0], p[1], float(prob))  # type: ignore[arg-type]
             for p, prob in zip(wanted, probabilities, strict=True)
@@ -711,7 +803,9 @@ class Matcher:
         a, b = features.prepare(left, "left"), features.prepare(right, "right")
         li, ri = self._candidates(a, b)
         probabilities = self._probabilities(a, b, li, ri, self._sides(left, right))
-        thresholds = self._regime(a, b).thresholds
+        regime = self._regime(a, b)
+        probabilities = self._arbitrate(regime, lt, rt, li, ri, probabilities)
+        thresholds = regime.thresholds
         answered = probabilities >= thresholds.low
         li, ri, probabilities = li[answered], ri[answered], probabilities[answered]
         keep = (

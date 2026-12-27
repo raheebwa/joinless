@@ -76,6 +76,9 @@ export = [
 module = [
     "huggingface_hub",
     "huggingface_hub.*",
+    # The optional LLM arbiter's runtime (joinless.engine.arbiter), installed by hand.
+    "llama_cpp",
+    "llama_cpp.*",
     "onnx",
     "onnx.*",
     "onnxruntime",
