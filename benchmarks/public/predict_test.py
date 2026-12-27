@@ -36,6 +36,18 @@ def main() -> None:
         help="never use what the training labels say about entities: neither the "
         "memory of known entities nor the classifier of records into them",
     )
+    parser.add_argument(
+        "--judge",
+        type=Path,
+        help="a pinned local GGUF model to settle pairs in the unsure band "
+        "(joinless.engine.arbiter); kept only if it wins on validation",
+    )
+    parser.add_argument(
+        "--shots",
+        type=Path,
+        help="JSON lines of TRAINING pairs {left_id, right_id, label} shown to the judge",
+    )
+    parser.add_argument("--noun", default="product")
     args = parser.parse_args()
     root = args.data / args.bench
     left, right = _read(root / "left.jsonl"), _read(root / "right.jsonl")
