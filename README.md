@@ -39,6 +39,25 @@ service optimized for deep learning, so that dependencies need not be resolved l
 Accuracy is measured. Cold start, warm latency, resident memory and artifact size on the
 machine in your hands are not.
 
+## The matching engine
+
+The repository holds two things. The comparison of four name matchers, below, is the first.
+The second is an engine that does the whole job
+([ADR-0018](docs/adrs/0018-full-matching-engine.md)): it links two lists of customers,
+suppliers or products over many fields, keeps links one to one, answers `unsure` when the
+evidence is thin, and screens names against sanctions lists. It runs on your own computer
+and calls no hosted model.
+
+```sh
+pip install ".[engine,fit]"
+joinless fit pairs.csv -o model.json
+joinless link customers.csv suppliers.csv --model model.json -o links.csv
+```
+
+[docs/engine.md](docs/engine.md) covers the file formats, every command and the server.
+Its accuracy is judged on public benchmarks whose test answers its builders cannot read
+([evals/](evals/)). No test result has been published yet.
+
 ## The question
 
 > Given that the model is more accurate, what does it cost on an Arm64 client — and is
@@ -156,7 +175,7 @@ python version: 3.14.5
 joinless version: 0.1.0
 execution provider: cpu (ADR-0006: no GPU or NPU provider is ever configured)
 installed profile: base
-offline status: no command in this package opens a network connection
+offline status: no command connects to another machine; `serve` only listens
 benchmark run record: none (doctor reports the environment, not a run; see benchmarks/ for run records)
 ```
 

@@ -1,0 +1,7 @@
+# Only what the package is built from. Data, models and local files stay out of the image.
+*
+!joinless
+!pyproject.toml
+!README.md
+!LICENSE
+**/__pycache__

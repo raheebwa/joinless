@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MIT
 """The ``joinless`` console entry point: ``resolve``, ``compare``, ``doctor``,
-``benchmark``, ``report``.
+``benchmark``, ``report``, and the matching engine's ``fit``, ``link``, ``screen``,
+``serve``.
 
-RFC-0003 names exactly these five commands, and all five now exist.
+RFC-0003 names the first five. The other four are thin wrappers over
+:mod:`joinless.engine` (ADR-0018), which each imports only when it runs: ``numpy``
+arrives with an extra, and nothing here may reach it at load (ADR-0014).
 
 **``report`` renders a record; it never re-measures** (issue #46, RFC-0003:
 "`report` never measures. A renderer that can compute a missing figure will
@@ -85,9 +88,10 @@ Every command here is local computation over :mod:`joinless.records`,
 :mod:`joinless.evaluation`, :mod:`joinless.measurement` and :mod:`joinless.runrecord`,
 plus stdlib file, platform and subprocess calls that never construct a socket —
 ``pmset`` (power mode) and the isolated workers :mod:`joinless.measurement` already
-spawns are local process launches, not network I/O. Nothing in this module ever opens
-a socket, so "the command completes with no network interface available" (all four
-issues) holds structurally rather than by a check this module performs.
+spawns are local process launches, not network I/O. ``serve`` alone opens a socket, to
+listen; nothing here connects to another machine, so "the command completes with no
+network interface available" (all four issues) holds structurally rather than by a check
+this module performs.
 """
 
 from __future__ import annotations
@@ -98,15 +102,17 @@ import importlib.util
 import json
 import os
 import platform
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from joinless import corpus
 from joinless.corpus import Corpus, LabelledPair, Role
@@ -171,6 +177,9 @@ from joinless.scoring import (
     get_artifact_paths,
     get_scorer,
 )
+
+if TYPE_CHECKING:
+    from joinless.engine.pipeline import Engine
 
 # Not a calibrated value (ADR-0011's calibration procedure needs labelled pairs;
 # neither `resolve` nor `compare`'s default has any). Deliberately conservative: for
@@ -348,7 +357,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         # this function exists to avoid.
         "execution provider: cpu (ADR-0006: no GPU or NPU provider is ever configured)",
         f"installed profile: {installed_profile}",
-        "offline status: no command in this package opens a network connection",
+        "offline status: no command connects to another machine; `serve` only listens",
         (
             "benchmark run record: none (doctor reports the environment, not a"
             " run; see benchmarks/ for run records)"
@@ -1353,12 +1362,130 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- the matching engine ---------------------------------------------------------
+
+
+def _engine_command(
+    run: Callable[[argparse.Namespace], None],
+) -> Callable[[argparse.Namespace], int]:
+    """One line on stderr and a 1 for anything the caller can put right."""
+
+    def command(args: argparse.Namespace) -> int:
+        try:
+            run(args)
+        except ModuleNotFoundError as exc:
+            print(
+                f"`joinless {args.command}` needs {exc.name}, which the `engine` extra "
+                "installs: pip install 'joinless[engine]'",
+                file=sys.stderr,
+            )
+            return 1
+        except (OSError, ValueError, RuntimeError, OverflowError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
+
+    return command
+
+
+def _load_engine(path: Path) -> Engine:
+    from joinless.engine.pipeline import Engine
+
+    try:
+        return Engine.load(path)
+    except ValueError as exc:
+        raise ValueError(f"{path}: not a model this version can use: {exc}") from exc
+
+
+def _cmd_fit(args: argparse.Namespace) -> None:
+    from joinless.engine.files import read_pairs
+    from joinless.engine.pipeline import Engine
+
+    labelled = list(read_pairs(args.pairs))
+    labels = [label for _, _, label in labelled]
+    engine = Engine.fit(
+        [(left, right) for left, right, _ in labelled],
+        labels,
+        precision=args.precision,
+        one_to_one=args.one_to_one,
+    )
+    engine.save(args.output)
+    print(
+        f"fitted on {len(labels)} pairs, {sum(labels)} of them matches: match from "
+        f"{engine.policy.match_at:.2f}, unsure from {engine.policy.unsure_from:.2f}, "
+        f"{'one to one' if engine.policy.one_to_one else 'many to many'}; "
+        f"written to {args.output}"
+    )
+
+
+def _cmd_link(args: argparse.Namespace) -> None:
+    from joinless.engine.files import read_rows, write_links
+
+    engine = _load_engine(args.model)
+    links = engine.link(read_rows(args.left), read_rows(args.right))
+    counts = write_links(args.output, links)
+    answers = ", ".join(f"{n} {decision}" for decision, n in counts.most_common())
+    print(f"{counts.total()} links written to {args.output}: {answers or 'none'}")
+
+
+def _cmd_screen(args: argparse.Namespace) -> None:
+    from joinless.engine.files import read_sanctions
+    from joinless.engine.sanctions import Kind, Party, Screener
+
+    party = Party(
+        name=args.name,
+        aliases=tuple(args.alias),
+        birth=args.birth,
+        countries=tuple(args.country),
+        identifiers=tuple(args.identifier),
+        kind=Kind(args.kind),
+    )
+    hits = Screener(read_sanctions(args.sanctions)).screen(party)
+    for hit in hits:
+        listed = hit.listed
+        print(
+            f"{hit.decision} {hit.score:.2f}: {listed.names[0].text} "
+            f"({listed.kind}, {listed.source} {listed.id})"
+        )
+        for line in hit.evidence:
+            print(f"  - {line}")
+    if not hits:
+        print("no listed party resembles this one; that is not legal clearance")
+
+
+def _cmd_serve(args: argparse.Namespace) -> None:
+    from joinless.engine.files import read_rows, read_sanctions
+    from joinless.engine.server import Server, Service
+
+    service = Service(
+        _load_engine(args.model) if args.model else None,
+        read_rows(args.list) if args.list else None,
+        read_sanctions(args.sanctions),
+    )
+    # Not a flag: other users of the machine can read a command line.
+    token = os.environ.get("JOINLESS_TOKEN", "")
+    with Server((args.host, args.port), service, token) as server:
+        # A container is stopped with SIGTERM, which its first process otherwise ignores.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        print(
+            f"answering {', '.join(sorted(service.endpoints))} on "
+            f"http://{args.host}:{server.server_port}",
+            flush=True,
+        )
+        with suppress(KeyboardInterrupt):
+            server.serve_forever()
+
+
 _COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
     "resolve": _cmd_resolve,
     "compare": _cmd_compare,
     "doctor": _cmd_doctor,
     "benchmark": _cmd_benchmark,
     "report": _cmd_report,
+    "fit": _engine_command(_cmd_fit),
+    "link": _engine_command(_cmd_link),
+    "screen": _engine_command(_cmd_screen),
+    "serve": _engine_command(_cmd_serve),
 }
 
 
@@ -1460,7 +1587,118 @@ def build_parser() -> argparse.ArgumentParser:
         "record", type=Path, help="Path to a benchmarks/*.json run record."
     )
 
+    _add_engine_parsers(subparsers)
     return parser
+
+
+def _add_engine_parsers(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    fit_parser = subparsers.add_parser(
+        "fit",
+        help="Learn from labelled pairs how to link two lists.",
+        description="Fit a matching model on labelled pairs. Needs the `fit` extra.",
+    )
+    fit_parser.add_argument(
+        "pairs",
+        type=Path,
+        help="CSV or JSON Lines: left_id, right_id, label (0 or 1), and every other "
+        "column of each list as left_<name> or right_<name>.",
+    )
+    fit_parser.add_argument(
+        "-o", "--output", required=True, type=Path, help="Where to write the model."
+    )
+    fit_parser.add_argument(
+        "--precision",
+        type=float,
+        help="Share of `match` answers that must be right, such as 0.98; what falls "
+        "short is answered `unsure`. Default: the single threshold with the best F1.",
+    )
+    several = fit_parser.add_mutually_exclusive_group()
+    several.add_argument(
+        "--one-to-one",
+        action="store_true",
+        default=None,
+        help="Give a record at most one match. Default: as the labelled matches do.",
+    )
+    several.add_argument(
+        "--many-to-many",
+        action="store_false",
+        dest="one_to_one",
+        help="Let a record have several matches: for lists with duplicates of their own.",
+    )
+
+    link_parser = subparsers.add_parser(
+        "link",
+        help="Link two lists with a fitted model.",
+        description="Compare two CSV or JSON Lines lists, each with an `id` column.",
+    )
+    link_parser.add_argument("left", type=Path, help="The left list.")
+    link_parser.add_argument("right", type=Path, help="The right list.")
+    link_parser.add_argument(
+        "--model", required=True, type=Path, help="A model written by `joinless fit`."
+    )
+    link_parser.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        type=Path,
+        help="Where to write the links: .csv, or .jsonl to include the evidence.",
+    )
+
+    screen_parser = subparsers.add_parser(
+        "screen",
+        help="Screen one party against sanctions lists.",
+        description=(
+            "Say which listed parties a name may be, and why. It narrows down what a "
+            "reviewer reads; it is not legal advice."
+        ),
+    )
+    screen_parser.add_argument("name", help="The party's name.")
+    screen_parser.add_argument("--alias", action="append", default=[])
+    screen_parser.add_argument("--birth", default="", help="A date or a year.")
+    screen_parser.add_argument(
+        "--country", action="append", default=[], help="A name or an ISO code."
+    )
+    screen_parser.add_argument(
+        "--identifier", action="append", default=[], help="Passport, tax, IMO number."
+    )
+    screen_parser.add_argument(
+        "--kind",
+        default="unknown",
+        choices=["person", "organisation", "vessel", "unknown"],
+    )
+    _add_sanctions_flag(screen_parser, required=True)
+
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="Answer /link, /match and /screen over HTTP on this machine.",
+        description=(
+            "Any address but 127.0.0.1 needs a bearer token in JOINLESS_TOKEN."
+        ),
+    )
+    serve_parser.add_argument("--model", type=Path, help="For /link and /match.")
+    serve_parser.add_argument("--list", type=Path, help="The list /match answers from.")
+    _add_sanctions_flag(serve_parser, required=False)
+    serve_parser.add_argument(
+        "--host", default="127.0.0.1", help="Default: %(default)s."
+    )
+    serve_parser.add_argument(
+        "--port", type=int, default=8080, help="Default: %(default)s."
+    )
+
+
+def _add_sanctions_flag(parser: argparse.ArgumentParser, *, required: bool) -> None:
+    parser.add_argument(
+        "--sanctions",
+        action="append",
+        nargs="+",
+        default=[],
+        required=required,
+        metavar=("LIST", "FILE"),
+        help="eu, ofac, uk or un, then its XML file; for ofac, SDN_ADVANCED.XML may "
+        "follow. Repeat for each list.",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

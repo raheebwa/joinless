@@ -12,7 +12,21 @@ warns nobody.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- A record-matching engine under `joinless.engine` (ADR-0018, RFC-0006): candidate search
+  over lists of any size, evidence over many fields, a small fitted model, one-to-one
+  linking, and `unsure` as an answer. Installed with the extras `engine` and `fit`.
+- `joinless fit`, `link`, `screen` and `serve`, and a Dockerfile to run the server.
+- `joinless.engine.sanctions`: name screening against the OFAC, UN, EU and UK lists. It
+  answers `match`, `unsure` or `no match` with the reason. It helps a reviewer; it is not
+  legal advice, and finding nobody is not clearance. Ships need an IMO number to match.
+- `evals/`: public benchmarks with their test answers held by a separate scorer.
+
+### Changed
+
+- ADR-0010 and ADR-0012 are superseded by ADR-0018: fitting a model and claiming a
+  matching result are now in scope, and each claim needs evidence.
 
 ## [0.1.0] - 2026-08-14
 

@@ -1,0 +1,191 @@
+# Running the matching engine
+
+The engine links two lists of records, matches one record against a list, and screens names
+against sanctions lists ([ADR-0018](adrs/0018-full-matching-engine.md),
+[RFC-0006](rfcs/0006-matching-engine.md)). It runs on your machine and connects to nothing.
+
+## Install
+
+From a clone of the repository:
+
+```sh
+pip install '.[engine,fit]'
+```
+
+`fit` is needed only to learn a model. A machine that uses a finished one needs `.[engine]`.
+
+## Files
+
+Lists, pairs and links are CSV with a header, or JSON Lines, told apart by the ending `.csv` or
+`.jsonl`. Text is UTF-8. A row that is not well formed stops the command with its file and line.
+
+A list has a column `id`, unique in that list, and any other columns:
+
+```csv
+id,name
+a0,Quillon kettle model 100
+a1,Quillon lamp model 200
+```
+
+Labelled pairs have `left_id`, `right_id` and `label` (1 for the same entity, 0 for different
+ones), and each list's other columns with `left_` or `right_` in front. Other columns are ignored:
+
+```csv
+left_id,left_name,right_id,right_name,label
+a0,Quillon kettle model 100,b0,kettle Quillon 100,1
+a0,Quillon kettle model 100,b1,lamp Quillon 200,0
+```
+
+The columns of a list must have the names the model was fitted on.
+
+## Commands
+
+**Learn from labelled pairs.** Include pairs that look alike and are different:
+
+```sh
+joinless fit pairs.csv -o model.json
+```
+
+```text
+fitted on 120 pairs, 40 of them matches: match from 0.49, unsure from 0.49, one to one; written to model.json
+```
+
+This picks the one threshold with the best F1. To ask for a share of right answers instead, and
+have the doubtful pairs answered `unsure`:
+
+```sh
+joinless fit pairs.csv -o strict.json --precision 0.98
+```
+
+Each record gets at most one match, unless more than 5% of the labelled matches share a record with
+another match: then a list holds duplicates of its own, and all of them are linked. `--one-to-one`
+and `--many-to-many` settle it by hand.
+
+**Link two lists:**
+
+```sh
+joinless link customers.csv suppliers.csv --model model.json -o links.csv
+```
+
+```csv
+left,right,probability,decision,reason
+a0,b0,0.9796572108982684,match,98% likely to be the same
+```
+
+Write to `links.jsonl` to get the evidence behind each answer as well. A record that appears in no
+link had no candidate worth a look. While it runs, the lists are kept in temporary files that are
+deleted at the end.
+
+**Screen a name.** Download the lists yourself; nothing here fetches them:
+
+```sh
+joinless screen "Quillmarrow, Zorvane" --kind person --sanctions un un.xml
+```
+
+```text
+unsure 0.98: Zorvane Quillmarrow (person, UN XXi.001)
+  - name compared with "Zorvane Quillmarrow"
+  - held for review: many people share two names, and no birth date confirms it
+```
+
+`--birth`, `--country`, `--identifier` and `--alias` narrow it down; the last three may repeat.
+`--sanctions` takes a list's name and its XML file, and repeats for each list:
+
+| Name | File |
+|---|---|
+| `ofac` | `SDN.XML` or `CONSOLIDATED.XML`; add `SDN_ADVANCED.XML` for names in their own script |
+| `un` | UN Security Council consolidated list |
+| `eu` | EU consolidated financial sanctions list, format 1.1 |
+| `uk` | UK Sanctions List |
+
+The answer narrows down what a reviewer reads. It is not legal advice, and finding nobody is not
+clearance.
+
+## Server
+
+```sh
+joinless serve --model model.json --list suppliers.csv --sanctions un un.xml
+```
+
+```text
+answering /link, /match, /screen on http://127.0.0.1:8080
+```
+
+Each part is optional, and an endpoint exists only if it was given what it needs: `/link` a model,
+`/match` a model and a list, `/screen` a sanctions list. The files are read once, at the start.
+
+```sh
+curl http://127.0.0.1:8080/health
+```
+
+```json
+{"status": "ok", "endpoints": ["/link", "/match", "/screen"]}
+```
+
+**`POST /link`** links two lists sent in the request:
+
+```sh
+curl http://127.0.0.1:8080/link -d '{
+  "left": [{"id": 1, "name": "Quillon kettle model 100"}],
+  "right": [{"id": "x", "name": "kettle Quillon 100"}, {"id": "y", "name": "lamp Tanbrook 900"}]
+}'
+```
+
+It answers `{"links": [...]}`, each with `left`, `right`, `probability`, `decision` (`match`,
+`unsure` or `no_match`), `reason` and `evidence`.
+
+**`POST /match`** compares one record with the list loaded at the start, and answers in the same
+form, best first:
+
+```sh
+curl http://127.0.0.1:8080/match -d '{"id": "q", "name": "Quillon kettle model 100"}'
+```
+
+It sees one record at a time, so it cannot know that a listed record suits another one better. Use
+`/link` or `joinless link` when you have the whole list.
+
+**`POST /screen`** screens one party. Only `name` is required:
+
+```sh
+curl http://127.0.0.1:8080/screen -d '{
+  "name": "Zorvane Quillmarrow", "kind": "person", "birth": "1960",
+  "aliases": [], "countries": ["FR"], "identifiers": []
+}'
+```
+
+It answers `{"hits": [...]}`, each with `source`, `id`, `kind`, `listed_as`, `matched_name`,
+`score`, `decision` and `evidence`.
+
+An error is `{"error": "..."}` with a status: 400 for a request that is not well formed, 401 for a
+wrong token, 403 for a host name other than `127.0.0.1` or `localhost` when there is no token, 404
+for an endpoint that was not started, 411 without a `Content-Length`, 413 over 16 MiB, 503 when
+four requests are already being computed and a fifth has waited ten seconds.
+
+### Other machines
+
+Any address but `127.0.0.1` needs a token, read from the environment:
+
+```sh
+export JOINLESS_TOKEN=$(openssl rand -hex 32)
+joinless serve --host 0.0.0.0 --model model.json --list suppliers.csv
+```
+
+```sh
+curl http://127.0.0.1:8080/match -H "Authorization: Bearer $JOINLESS_TOKEN" \
+  -d '{"id": "q", "name": "Quillon kettle model 100"}'
+```
+
+`/health` needs no token. The server speaks plain HTTP: put a proxy that adds TLS in front of it,
+or the token and the records can be read on the way. The log holds the time, the client's address,
+the endpoint and the status, and never what a request contained.
+
+## Container
+
+The `Dockerfile` has not been built yet: no Docker daemon was available where it was written. The
+same install and start command were run there as an unprivileged user, without the container.
+
+```sh
+docker build -t joinless .
+docker run -p 127.0.0.1:8080:8080 -v "$PWD:/data:ro" -e JOINLESS_TOKEN joinless \
+  --model model.json --list suppliers.csv
+```
