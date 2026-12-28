@@ -24,6 +24,8 @@ warns nobody.
   what it says with the rest. Optional; nothing is trained or sent anywhere.
   From the command line: `--reader` on `fit`, `link` and `serve`.
 - `joinless fit`, `link`, `screen` and `serve`, and a Dockerfile to run the server.
+- `joinless tune` and `Engine.tune`: adapt a fitted model to your own list with a few hundred
+  checked pairs, without fitting it again.
 - `joinless.engine.sanctions`: name screening against the OFAC, UN, EU and UK lists. It
   answers `match`, `unsure` or `no match` with the reason. It helps a reviewer; it is not
   legal advice, and finding nobody is not clearance. Ships need an IMO number to match.

@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from joinless.engine.fit import Fitted, fit
+from joinless.engine.decide import Policy
+from joinless.engine.fit import Fitted, fit, smoothed
 
 NAMES = ["signal", "noise"]
 
@@ -111,3 +112,26 @@ def test_without_lightgbm_the_error_names_the_extra(
     monkeypatch.setitem(sys.modules, "lightgbm", None)
     with pytest.raises(RuntimeError, match=r"joinless\[fit\]"):
         quick(100)
+
+
+def test_one_odd_label_hardly_moves_a_smoothed_threshold() -> None:
+    chances = np.linspace(0.01, 0.99, 100)
+    truth = (chances > 0.5).astype(int)
+    odd = truth.copy()
+    odd[20] = 1  # one match among pairs that looked like nothing
+
+    def cut(labels: np.ndarray) -> float:
+        return Policy.for_f1(chances, smoothed(chances, labels)).match_at
+
+    assert abs(cut(odd) - cut(truth)) < 0.1
+    assert abs(cut(truth) - 0.5) < 0.05
+
+
+def test_smoothing_leaves_alone_what_no_curve_explains() -> None:
+    truth = np.array([1, 1, 0, 1, 0, 0])
+    ruled_out = np.array([0.0, 0.9, 0.2, 0.8, 0.1, 0.0])
+    found = smoothed(ruled_out, truth)
+    assert (found[0], found[5]) == (1, 0)
+    assert 0 < found[4] < found[2] < found[3] < found[1] < 1
+    backwards = np.array([0.1, 0.2, 0.9, 0.3, 0.8, 0.7])
+    assert smoothed(backwards, truth).tolist() == truth.tolist()

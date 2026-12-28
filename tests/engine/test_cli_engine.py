@@ -9,7 +9,9 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -180,6 +182,31 @@ def test_a_model_fitted_with_a_reader_is_linked_with_it(
     assert "without --reader it answers from its first look" in capsys.readouterr().err
 
 
+def test_a_model_is_tuned_to_other_pairs(
+    lists: Path, tmp_path: Path, reader: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model, read, plain = (str(tmp_path / f"{n}.json") for n in ("model", "read", "no"))
+    pairs = str(lists / "pairs.csv")
+    asked = ["--reader", str(reader)]
+
+    assert main(["fit", pairs, "-o", model, *asked, "--question", "party"]) == 0
+    capsys.readouterr()
+    assert main(["tune", model, pairs, "-o", read, *asked, "--precision", "0.9"]) == 0
+    assert "tuned on 120 pairs, 40 of them matches" in capsys.readouterr().out
+    # The question the model was fitted with is asked again.
+    assert set(FakeReader.questions) == {deep.PARTY}
+
+    assert main(["tune", model, pairs, "-o", plain, "--many-to-many"]) == 0
+    said = capsys.readouterr()
+    assert "many to many" in said.out
+    assert "the new model does without one" in said.err
+    before, after = (json.loads(Path(f).read_text()) for f in (model, plain))
+    assert before["model"] == after["model"]
+    assert "second" not in after
+    assert main(["tune", plain, pairs, "-o", read]) == 0
+    assert capsys.readouterr().err == ""
+
+
 def test_a_reader_is_refused_where_it_cannot_be_used(
     lists: Path, tmp_path: Path, reader: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -225,6 +252,15 @@ def test_screen_says_that_finding_nobody_is_not_a_clearance(
     assert "not legal clearance" in capsys.readouterr().out
 
 
+def test_screen_warns_about_a_name_it_cannot_compare(
+    lists: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["screen", "Βέξλι", "--sanctions", "un", str(lists / "un.xml")])
+
+    assert code == 0
+    assert "warning: Greek letters cannot be put into Latin" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("argv", "why"),
     [
@@ -255,9 +291,76 @@ def test_a_file_that_cannot_be_used_is_named_and_nothing_is_written(
 
 
 @pytest.mark.parametrize(
+    "argv",
+    [
+        ["link", "in.csv", "other.csv", "--model", "model.json", "-o", "in.csv"],
+        ["link", "in.csv", "other.csv", "--model", "model.json", "-o", "./other.csv"],
+        ["link", "in.csv", "other.csv", "--model", "model.json", "-o", "alias.csv"],
+        ["fit", "in.csv", "-o", "in.csv"],
+        ["tune", "model.json", "in.csv", "-o", "model.json"],
+        ["resolve", "--left", "in.csv", "--right", "other.csv", "--output", "in.csv"],
+    ],
+)
+def test_an_input_is_never_replaced_by_the_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    for name in ("in.csv", "other.csv", "model.json"):
+        Path(name).write_text(name)
+    Path("alias.csv").symlink_to("in.csv")
+
+    assert main(argv) == 1
+
+    assert f"{Path(argv[-1])} is also an input" in capsys.readouterr().err
+    for name in ("in.csv", "other.csv", "model.json"):
+        assert Path(name).read_text() == name
+
+
+def test_link_told_to_stop_leaves_nothing_of_the_lists_behind(
+    lists: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    long = [[f"c{i}", f"{MAKERS[i % 5]} {THINGS[i % 8]} {i}"] for i in range(20_000)]
+    table(tmp_path / "long.csv", ["id", "name"], *long)
+    scratch, out = tmp_path / "scratch", tmp_path / "out"
+    scratch.mkdir()
+    out.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    before = signal.getsignal(signal.SIGTERM)
+    seen: list[str] = []
+
+    def stop_once_it_is_under_way() -> None:
+        while not [*scratch.glob("joinless-*/*")]:
+            time.sleep(0.01)
+        seen.extend(path.name for path in out.iterdir())
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=stop_once_it_is_under_way, daemon=True).start()
+    code = main(
+        ["link", str(tmp_path / "long.csv"), str(tmp_path / "long.csv")]
+        + ["--model", str(lists / "model.json"), "-o", str(out / "links.csv")]
+    )
+
+    assert code == 130
+    assert seen == ["links.csv.partial"]
+    assert not [*scratch.iterdir(), *out.iterdir()]
+    assert "stopped before it was done" in capsys.readouterr().err
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+@pytest.mark.parametrize(
     ("argv", "why"),
     [
         ([], "nothing to serve"),
+        (
+            ["--model", "{0}/model.json", "--list", "{0}/misnamed.csv"],
+            "has no column 'name'",
+        ),
         (["--host", "0.0.0.0", "--sanctions", "un", "{0}/un.xml"], "needs a token"),
         (["--port", "70000", "--sanctions", "un", "{0}/un.xml"], "port must be"),
     ],
@@ -270,6 +373,7 @@ def test_serve_refuses_to_start_rather_than_start_unsafe_or_useless(
     why: str,
 ) -> None:
     monkeypatch.delenv("JOINLESS_TOKEN", raising=False)
+    table(lists / "misnamed.csv", ["id", "title"], ["b1", "Quillon kettle"])
 
     assert main(["serve", *(part.format(lists) for part in argv)]) == 1
     assert why in capsys.readouterr().err

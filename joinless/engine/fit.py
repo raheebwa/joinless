@@ -188,6 +188,23 @@ def _platt(scores: Doubles, truth: NDArray[Any]) -> Calibration:
     )
 
 
+def smoothed(chances: Doubles, truth: NDArray[Any]) -> NDArray[Any]:
+    """The labels, as a logistic curve through them says they should be.
+
+    On a hundred pairs, a threshold chosen from the labels themselves hangs on two or three
+    of them. A pair without a chance keeps its label: it was ruled out by other means.
+    """
+    given = chances > 0
+    sure = np.clip(chances[given], 1e-6, 1 - 1e-6)
+    score = np.log(sure / (1 - sure))
+    likely = _platt(score, truth[given])(score)
+    if likely[np.argmax(score)] <= likely[np.argmin(score)]:
+        return truth  # the pairs contradict the chances, and no curve can mend that
+    result = truth.astype(float)
+    result[given] = likely
+    return result
+
+
 def fit_weights(
     evidence: Doubles,
     labels: NDArray[Any],

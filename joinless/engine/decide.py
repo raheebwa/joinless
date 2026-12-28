@@ -107,11 +107,14 @@ def _percent(probability: float) -> str:
 
 def _cuts(
     probabilities: ArrayLike, labels: ArrayLike
-) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any], int]:
-    """Every threshold that separates two scores, the matches and pairs it lets through."""
+) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any], float]:
+    """Every threshold that separates two scores, the matches and pairs it lets through.
+
+    A label may also be a chance of being a match, which then counts as that much of one.
+    """
     scores, truth = (
         np.asarray(probabilities, dtype=float),
-        np.asarray(labels, dtype=int),
+        np.asarray(labels, dtype=float),
     )
     if not truth.any():
         raise ValueError("choosing a threshold needs at least one labelled match")
@@ -119,4 +122,4 @@ def _cuts(
     scores, found = scores[order], np.cumsum(truth[order])
     last = np.append(np.flatnonzero(scores[:-1] > scores[1:]), len(scores) - 1)
     below = np.append(scores[last[:-1] + 1], scores[-1])
-    return (scores[last] + below) / 2, found[last], last + 1, int(truth.sum())
+    return (scores[last] + below) / 2, found[last], last + 1, float(truth.sum())

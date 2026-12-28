@@ -36,7 +36,8 @@ a0,Quillon kettle model 100,b0,kettle Quillon 100,1
 a0,Quillon kettle model 100,b1,lamp Quillon 200,0
 ```
 
-The columns of a list must have the names the model was fitted on.
+The columns of a list must have the names the model was fitted on. A list without the column that
+names its records is refused. A CSV cell may hold up to 16,777,216 characters.
 
 ## Commands
 
@@ -59,7 +60,36 @@ joinless fit pairs.csv -o strict.json --precision 0.98
 
 Each record gets at most one match, unless more than 5% of the labelled matches share a record with
 another match: then a list holds duplicates of its own, and all of them are linked. `--one-to-one`
-and `--many-to-many` settle it by hand.
+and `--many-to-many` settle it by hand. When each record gets one match, two candidates for it within
+2 percentage points of each other are both answered `unsure`.
+
+A pair may be listed twice, in either direction within one list, but not with two different labels.
+
+**Fit a finished model to other lists.** A model learned from thousands of pairs can be used on
+lists unlike the ones it learned from, once a few hundred of their pairs are labelled:
+
+```sh
+joinless tune model.json checked.csv -o tuned.json
+```
+
+It takes the same file, `--precision`, `--one-to-one` and `--many-to-many` as `fit`, needs at least
+10 matches and 10 non-matches, and learns the thresholds again. How the fields are weighed stays as
+it was. **Use pairs that the model was not fitted on**: it is far too sure of those. As for `fit`,
+include pairs that look alike and are different.
+
+Two sets of product pairs show what it brings. A model fitted on a set's training pairs was tuned on
+a few of its validation pairs, drawn 8 to 12 times, and scored on the validation pairs of other
+records. These are mean F1 scores:
+
+| Labelled pairs | About how many matches | Walmart-Amazon | with the reader | WDC Products | with the reader |
+|---|---|---|---|---|---|
+| none | | 77 | | 54 | |
+| 100 | 12 | 84 | 88 | 75 | 84 |
+| 400 | 40 | 84 | 89 | 74 | 86 |
+| 1,000 | 100 | 84 | 90 | 75 | 88 |
+
+With `--precision`, a hundred pairs are a weak promise: asked for 95%, single draws of 200 pairs gave
+from 84% up.
 
 **Link two lists:**
 
@@ -73,8 +103,14 @@ a0,b0,0.9796572108982684,match,98% likely to be the same
 ```
 
 Write to `links.jsonl` to get the evidence behind each answer as well. A record that appears in no
-link had no candidate worth a look. While it runs, the lists are kept in temporary files that are
-deleted at the end.
+link had no candidate worth a look. The output may not be one of the inputs.
+
+While it runs, the lists and what was measured on them are kept in temporary files. They are
+deleted at the end, and also after an error, Ctrl-C or SIGTERM. **A hard kill** (SIGKILL, running
+out of memory, a power cut) **leaves them behind**, as does closing the terminal: look for
+directories named `joinless-*` in the temporary directory (`$TMPDIR`, or `/tmp`) and for
+`links.csv.partial` beside the output, and delete them. They can hold identifiers from your lists.
+The same goes for a server that is killed while it answers `/link`.
 
 **Find the duplicates in one list.** Label pairs of its own records, both sides from the same list,
 and fit with `--one-list`. Then give `link` that list alone:
@@ -179,6 +215,9 @@ A model fitted with a reader also works without it, less well: it then answers f
 and says so, on stderr and in the reason of each link. A model fitted without one refuses a reader.
 On a server, a request waits for its pairs to be read.
 
+`joinless tune` takes `--reader` as well, and then also learns how far to trust it, whether or not
+the model was fitted with one. Tuned without `--reader`, a model does without.
+
 From Python, the reader is used like this:
 
 ```python
@@ -205,9 +244,9 @@ same question. A missing or damaged file is refused with `UnusableModel`.
 |---|---|
 | Download | 9.1 GB |
 | Converted file | 4.9 GB |
-| Memory, converting | not measured yet |
-| Memory, reading pairs | not measured yet |
-| Speed, 4 cores | not measured yet |
+| Memory, converting | 8.4 GB at its peak, in about a minute |
+| Memory, reading pairs | 9 GB at its peak, 4.9 GB of it the converted file |
+| Speed, 4 cores | about 1 product pair a second |
 
 A processor without VNNI instructions (most desktops before about 2021) is slower and rounds more
 coarsely, which moves margins a little.
@@ -271,8 +310,13 @@ It answers `{"hits": [...]}`, each with `source`, `id`, `kind`, `listed_as`, `ma
 
 An error is `{"error": "..."}` with a status: 400 for a request that is not well formed, 401 for a
 wrong token, 403 for a host name other than `127.0.0.1` or `localhost` when there is no token, 404
-for an endpoint that was not started, 411 without a `Content-Length`, 413 over 16 MiB, 503 when
-four requests are already being computed and a fifth has waited ten seconds.
+for an endpoint that was not started, 408 for a request that took over 60 seconds to arrive, 411
+without a `Content-Length`, 413 over 16 MiB, 503 when 32 requests are already in hand, or four are
+being computed and a fifth has waited ten seconds.
+
+At most 32 more connections may be open that have not yet sent the headers of a request the server
+may answer. The next one closes the oldest of them, so idle connections cannot shut out `/health`
+or a request with the right token.
 
 ### Other machines
 

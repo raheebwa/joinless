@@ -32,7 +32,7 @@ from joinless.engine.decide import Policy
 from joinless.engine.model import Calibration, Tree, TreeModel, UnusableModel
 from joinless.engine.pipeline import Engine, Pair
 from joinless.engine.reading import Watched
-from joinless.engine.second import READER
+from joinless.engine.second import EVIDENCE, READER
 from joinless.engine.types import Decision, Link, Row
 
 MAKERS = ["zorblat", "quibbix", "nembly", "farlow", "dretch"]
@@ -283,14 +283,12 @@ def test_a_confirmed_link_counts_against_a_second_one_for_its_record() -> None:
     assert (other.evidence[CONFIRMED[0]], own.evidence[CONFIRMED[0]]) == (1, 0)
     links = engine.link(left, right, confirmed=known)
     assert {
-        k.right for k in links if k.left == "L0" and k.decision is Decision.MATCH
+        k.right for k in links if k.left == "L0" and k.decision is not Decision.NO_MATCH
     } == {"R0b"}
 
     many = Engine(engine.schema, engine.model, replace(engine.policy, one_to_one=False))
-    assert (
-        not set(CONFIRMED)
-        & many.score_pairs(pairs, right, confirmed=known)[0].evidence.keys()
-    )
+    other, _ = many.score_pairs(pairs, right, confirmed=known)
+    assert other.probability < before[0].probability  # as the labels taught it
 
 
 class Oracle:
@@ -490,6 +488,121 @@ def test_a_reader_that_skips_a_pair_is_refused(reading: Engine) -> None:
 def test_lists_with_nothing_in_common_link_nothing(reading: Engine) -> None:
     left, right = [Row("a", {"name": "kettle"})], [Row("b", {"title": "zzz"})]
     assert list(reading.link(left, right, reader=Oracle())) == []
+
+
+def test_two_candidates_too_close_to_separate_are_both_unsure(engine: Engine) -> None:
+    left, right = catalogue(1, seed=5)
+    right = [replace(right[0], id=i) for i in "xy"]
+    found = list(engine.link(left, right))
+    assert [link.decision for link in found] == [Decision.UNSURE] * 2
+    assert all("too close to separate" in link.reason for link in found)
+    for told, margin in ((True, 0.02), (False, 0.0)):
+        assert (
+            engine.tune(*labelled(60, seed=4), one_to_one=told).policy.margin == margin
+        )
+
+
+# --- pairs given more than once ------------------------------------------------------
+
+
+def test_a_pair_given_both_ways_round_never_vouches_for_itself() -> None:
+    """Labels drawn at random teach nothing, and repeating them must not seem to."""
+    draw = random.Random(3)
+    rows = [Row(f"r{i:03}", {"name": f"kettle {draw.random()}"}) for i in range(200)]
+    pairs = [(rows[i], rows[i + 100]) for i in range(100)]
+    labels = [int(draw.random() < 0.5) for _ in pairs]
+    once = Engine.fit(pairs, labels, one_list=True, **QUICK)
+    twice = Engine.fit(
+        pairs + [(b, a) for a, b in pairs], labels * 2, one_list=True, **QUICK
+    )
+    chances = [link.probability for link in twice.score_pairs(pairs)]
+    assert twice.policy.match_at == pytest.approx(once.policy.match_at, abs=0.15)
+    with pytest.raises(ValueError, match="no threshold reaches"):
+        Engine.fit(
+            pairs + [(b, a) for a, b in pairs],
+            labels * 2,
+            one_list=True,
+            precision=0.99,
+            **QUICK,
+        )
+    assert min(chances) < max(chances)
+
+
+def test_a_pair_labelled_both_ways_is_named(engine: Engine) -> None:
+    pairs, labels = labelled(60, seed=4)
+    pairs, labels = [*pairs, pairs[0]], [*labels, 1 - labels[0]]
+    left, right = pairs[0][0].id, pairs[0][1].id
+    for learn in (Engine.fit, engine.tune):
+        with pytest.raises(ValueError, match=f"'{left}', '{right}' is labelled both"):
+            learn(pairs, labels)
+
+
+# --- tuned to other lists --------------------------------------------------------------
+
+
+def test_tuning_changes_the_decisions_and_never_the_first_look(
+    engine: Engine, vague_pairs: tuple[list[Pair], list[int]]
+) -> None:
+    pairs, labels = vague_pairs
+    strict = Engine(engine.schema, engine.model, Policy(0.99, 0.99))
+    tuned = strict.tune(pairs, labels)
+    assert (tuned.schema, tuned.model, tuned.second) == (
+        engine.schema,
+        engine.model,
+        None,
+    )
+    left, right = vague(120, seed=22)
+    before, after = (right_answers(e.link(left, right)) for e in (strict, tuned))
+    assert after[0] > before[0] + 10
+    assert after[0] / after[1] > 0.5
+
+
+def test_tuning_teaches_an_engine_to_use_a_reader(
+    engine: Engine, vague_pairs: tuple[list[Pair], list[int]]
+) -> None:
+    pairs, labels = vague_pairs
+    tuned = engine.tune(pairs, labels, reader=Oracle(), question="party")
+    assert tuned.second is not None
+    assert tuned.second.question == "party"
+    left, right = vague(120, seed=22)
+    correct, answered = right_answers(tuned.link(left, right, reader=Oracle()))
+    assert correct / answered > 0.75
+    assert correct > right_answers(tuned.link(left, right))[0]
+
+
+def test_tuning_keeps_one_to_one_as_it_was_unless_told(engine: Engine) -> None:
+    pairs, labels = labelled(60, seed=4)
+    twins = [(left, Row(f"{right.id}b", right.fields)) for left, right in pairs]
+    pairs, labels = pairs + twins, labels * 2
+    assert engine.tune(pairs, labels).policy.one_to_one
+    told = engine.tune(pairs, labels, one_to_one=False, precision=0.8)
+    assert not told.policy.one_to_one
+    assert told.policy.unsure_from <= told.policy.match_at
+
+
+def test_an_engine_that_judges_pairs_alone_is_tuned_alone(alone: Engine) -> None:
+    pairs, labels = labelled(60, seed=4)
+    tuned = alone.tune(pairs, labels, reader=Oracle(), one_to_one=False)
+    assert tuned.second is not None
+    leads = [name for name in EVIDENCE if "lead" in name]
+    assert len(leads) == 3
+    weight = dict(zip(EVIDENCE, tuned.second.weights, strict=False))
+    assert [weight[name] for name in leads] == [0, 0, 0]
+
+
+def test_too_few_labels_to_tune_on_are_refused(engine: Engine) -> None:
+    pairs, labels = labelled(60, seed=4)
+    matches = [pair for pair, label in zip(pairs, labels, strict=True) if label]
+    others = [pair for pair, label in zip(pairs, labels, strict=True) if not label]
+    with pytest.raises(ValueError, match="at least 10 matches .* given 9 and 91"):
+        engine.tune(matches[:9] + others[:91], [1] * 9 + [0] * 91)
+    with pytest.raises(ValueError, match="given 20 and 9"):
+        engine.tune(matches[:20] + others[:9], [1] * 20 + [0] * 9)
+    # Enough to set a threshold, but nothing here is in doubt, so a reader has no use.
+    hundred, truth = matches[:10] + others[:90], [1] * 10 + [0] * 90
+    assert engine.tune(hundred, truth).policy.one_to_one
+    with pytest.raises(ValueError, match="label more pairs that look alike"):
+        engine.tune(hundred, truth, reader=Oracle(), read_band=(0.99, 1.0))
 
 
 # --- one list, compared with itself ----------------------------------------------------

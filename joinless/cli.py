@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """The ``joinless`` console entry point: ``resolve``, ``compare``, ``doctor``,
-``benchmark``, ``report``, and the matching engine's ``fit``, ``link``, ``screen``,
-``serve``.
+``benchmark``, ``report``, and the matching engine's ``fit``, ``tune``, ``link``,
+``screen``, ``serve``.
 
-RFC-0003 names the first five. The other four are thin wrappers over
+RFC-0003 names the first five. The other five are thin wrappers over
 :mod:`joinless.engine` (ADR-0018), which each imports only when it runs: ``numpy``
 arrives with an extra, and nothing here may reach it at load (ADR-0014).
 
@@ -110,6 +110,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -1372,8 +1373,14 @@ def _engine_command(
     """One line on stderr and a 1 for anything the caller can put right."""
 
     def command(args: argparse.Namespace) -> int:
+        # SIGTERM ends a process on the spot, with the lists still in temporary files, and
+        # does nothing at all to the first process of a container. So it acts as Ctrl-C.
+        before = signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
             run(args)
+        except KeyboardInterrupt:
+            print("stopped before it was done", file=sys.stderr)
+            return 130
         except ModuleNotFoundError as exc:
             print(
                 f"`joinless {args.command}` needs {exc.name}, which the `engine` extra "
@@ -1384,6 +1391,8 @@ def _engine_command(
         except (OSError, ValueError, RuntimeError, OverflowError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        finally:
+            signal.signal(signal.SIGTERM, before)
         return 0
 
     return command
@@ -1423,8 +1432,26 @@ def _reader_for(
 
 
 def _cmd_fit(args: argparse.Namespace) -> None:
-    from joinless.engine.files import read_pairs
     from joinless.engine.pipeline import Engine
+
+    _learn(args, "fitted", partial(Engine.fit, one_list=args.one_list))
+
+
+def _cmd_tune(args: argparse.Namespace) -> None:
+    engine = _load_engine(args.model)
+    if engine.second is not None:
+        if args.reader is None:
+            _tell(
+                f"{args.model} was fitted with a reader: tuned without --reader, "
+                "the new model does without one"
+            )
+        else:
+            args.question = args.question or engine.second.question
+    _learn(args, "tuned", engine.tune)
+
+
+def _learn(args: argparse.Namespace, done: str, learn: Callable[..., Engine]) -> None:
+    from joinless.engine.files import read_pairs
     from joinless.engine.reading import open_reader
 
     if args.question and args.reader is None:
@@ -1432,22 +1459,21 @@ def _cmd_fit(args: argparse.Namespace) -> None:
     question = args.question or "product"
     labelled = list(read_pairs(args.pairs))
     labels = [label for _, _, label in labelled]
-    engine = Engine.fit(
+    engine = learn(
         [(left, right) for left, right, _ in labelled],
         labels,
         precision=args.precision,
         one_to_one=args.one_to_one,
-        one_list=args.one_list,
         reader=open_reader(args.reader, question, _tell) if args.reader else None,
         question=question,
     )
     engine.save(args.output)
     policy = engine.second.policy if engine.second else engine.policy
     print(
-        f"fitted on {len(labels)} pairs, {sum(labels)} of them matches: match from "
+        f"{done} on {len(labels)} pairs, {sum(labels)} of them matches: match from "
         f"{policy.match_at:.2f}, unsure from {policy.unsure_from:.2f}, "
         f"{'one to one' if policy.one_to_one else 'many to many'}"
-        f"{', within one list' if args.one_list else ''}"
+        f"{', within one list' if engine.schema.one_list else ''}"
         f"{f', with a reader asked the {question} question' if args.reader else ''}; "
         f"written to {args.output}"
     )
@@ -1476,7 +1502,7 @@ def _cmd_link(args: argparse.Namespace) -> None:
 
 def _cmd_screen(args: argparse.Namespace) -> None:
     from joinless.engine.files import read_sanctions
-    from joinless.engine.sanctions import Kind, Party, Screener
+    from joinless.engine.sanctions import Kind, Party, Screener, unread
 
     party = Party(
         name=args.name,
@@ -1495,6 +1521,8 @@ def _cmd_screen(args: argparse.Namespace) -> None:
         )
         for line in hit.evidence:
             print(f"  - {line}")
+    for line in unread(party):
+        print(f"warning: {line}")
     if not hits:
         print("no listed party resembles this one; that is not legal clearance")
 
@@ -1515,8 +1543,6 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     # Not a flag: other users of the machine can read a command line.
     token = os.environ.get("JOINLESS_TOKEN", "")
     with Server((args.host, args.port), service, token) as server:
-        # A container is stopped with SIGTERM, which its first process otherwise ignores.
-        signal.signal(signal.SIGTERM, signal.default_int_handler)
         print(
             f"answering {', '.join(sorted(service.endpoints))} on "
             f"http://{args.host}:{server.server_port}",
@@ -1533,6 +1559,7 @@ _COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
     "benchmark": _cmd_benchmark,
     "report": _cmd_report,
     "fit": _engine_command(_cmd_fit),
+    "tune": _engine_command(_cmd_tune),
     "link": _engine_command(_cmd_link),
     "screen": _engine_command(_cmd_screen),
     "serve": _engine_command(_cmd_serve),
@@ -1649,47 +1676,21 @@ def _add_engine_parsers(
         help="Learn from labelled pairs how to link two lists, or one with itself.",
         description="Fit a matching model on labelled pairs. Needs the `fit` extra.",
     )
-    fit_parser.add_argument(
-        "pairs",
-        type=Path,
-        help="CSV or JSON Lines: left_id, right_id, label (0 or 1), and every other "
-        "column of each list as left_<name> or right_<name>.",
-    )
-    fit_parser.add_argument(
-        "-o", "--output", required=True, type=Path, help="Where to write the model."
-    )
-    fit_parser.add_argument(
-        "--precision",
-        type=float,
-        help="Share of `match` answers that must be right, such as 0.98; what falls "
-        "short is answered `unsure`. Default: the single threshold with the best F1.",
-    )
+    _add_learning_arguments(fit_parser)
     fit_parser.add_argument(
         "--one-list",
         action="store_true",
         help="Both sides of the pairs come from one list, to find its duplicates.",
     )
-    several = fit_parser.add_mutually_exclusive_group()
-    several.add_argument(
-        "--one-to-one",
-        action="store_true",
-        default=None,
-        help="Give a record at most one match. Default: as the labelled matches do.",
-    )
-    several.add_argument(
-        "--many-to-many",
-        action="store_false",
-        dest="one_to_one",
-        help="Let a record have several matches: for lists with duplicates of their own.",
-    )
 
-    _add_reader_flag(fit_parser)
-    fit_parser.add_argument(
-        "--question",
-        choices=["product", "paper", "party"],
-        help="What the reader is asked: whether two records are the same product, "
-        "publication, or person or organisation. Default: product.",
+    tune_parser = subparsers.add_parser(
+        "tune",
+        help="Fit a finished model to other lists, from a few hundred labelled pairs.",
+        description="Learn new thresholds, and with --reader how far to trust the reader, "
+        "from labelled pairs that the model was not fitted on.",
     )
+    tune_parser.add_argument("model", type=Path, help="A model from `joinless fit`.")
+    _add_learning_arguments(tune_parser)
 
     link_parser = subparsers.add_parser(
         "link",
@@ -1756,6 +1757,46 @@ def _add_engine_parsers(
     )
 
 
+def _add_learning_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "pairs",
+        type=Path,
+        help="CSV or JSON Lines: left_id, right_id, label (0 or 1), and every other "
+        "column of each list as left_<name> or right_<name>.",
+    )
+    parser.add_argument(
+        "-o", "--output", required=True, type=Path, help="Where to write the model."
+    )
+    parser.add_argument(
+        "--precision",
+        type=float,
+        help="Share of `match` answers that must be right, such as 0.98; what falls "
+        "short is answered `unsure`. Default: the single threshold with the best F1.",
+    )
+    several = parser.add_mutually_exclusive_group()
+    several.add_argument(
+        "--one-to-one",
+        action="store_true",
+        default=None,
+        help="Give a record at most one match. Default: as the labelled matches do, "
+        "or, for `tune`, as the model does.",
+    )
+    several.add_argument(
+        "--many-to-many",
+        action="store_false",
+        dest="one_to_one",
+        help="Let a record have several matches: for lists with duplicates of their own.",
+    )
+
+    _add_reader_flag(parser)
+    parser.add_argument(
+        "--question",
+        choices=["product", "paper", "party"],
+        help="What the reader is asked: whether two records are the same product, "
+        "publication, or person or organisation. Default: product.",
+    )
+
+
 def _add_reader_flag(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--reader",
@@ -1778,10 +1819,23 @@ def _add_sanctions_flag(parser: argparse.ArgumentParser, *, required: bool) -> N
     )
 
 
+def _is_also_an_input(args: argparse.Namespace) -> bool:
+    """Whether writing the output would replace a file this very command reads."""
+    output = getattr(args, "output", None)
+    return output is not None and any(
+        isinstance(value, Path) and value.resolve() == output.resolve()
+        for name, value in vars(args).items()
+        if name != "output"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command is None:
         return 0
+    if _is_also_an_input(args):
+        print(f"{args.output} is also an input: write to another file", file=sys.stderr)
+        return 1
     return _COMMANDS[args.command](args)
 
 

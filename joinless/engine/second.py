@@ -36,6 +36,8 @@ EVIDENCE: tuple[str, ...] = (
     "right record has another confirmed link",
 )
 
+_FEWEST = 5  # one for each fifth of the pairs, which are held out in turn
+_LEADS = slice(3, 6)  # the columns that compare a pair with its rivals
 _FURTHEST = 8.0  # a lead beyond this says no more
 _NO_RIVAL = -9.0  # below any score a rival can have
 
@@ -46,7 +48,8 @@ class Reader(Protocol):
     def margins(self, pairs: Sequence[tuple[Row, Row]], /) -> Sequence[float]:
         """Log-odds, one per pair and in order: not calibrated, but always on one scale.
 
-        All pairs come in one call, with rows fetched as they are looked at. NaN stands for a pair that could not be read.
+        All pairs come in one call, with rows fetched as they are looked at. NaN stands for
+        a pair that could not be read.
         """
 
 
@@ -111,13 +114,15 @@ def learn(
     band: tuple[float, float],
     reads: int,
     one_list: bool,
+    rivals: bool = True,
     question: str = "",
 ) -> SecondLook:
     """Fit the weights and choose the policy, each on answers given without the pair's label.
 
     A view is one state of knowledge about the same pairs: their first probabilities, from
     models that never saw them, and which records have another confirmed link. ``read`` is
-    asked once, for the numbers of the pairs that any view wants read.
+    asked once, for the numbers of the pairs that any view wants read. Without ``rivals`` a
+    pair is weighed alone, whatever else its records are paired with.
     """
     from joinless.engine.fit import fit_weights
 
@@ -131,8 +136,19 @@ def learn(
         evidence(places[n], chances[n], np.where(w, margins, np.nan)[n], known[n])
         for (chances, known), w, n in zip(views, wanted, near, strict=True)
     ]
+    if not rivals:
+        for each in found:  # a column that never varies is given no weight
+            each[:, _LEADS] = 0
     counted = np.concatenate(near)
     truth = np.concatenate([labels] * len(views))
+    matches = int(truth[counted].sum())
+    others = int(counted.sum()) - matches
+    if min(matches, others) < _FEWEST:
+        raise ValueError(
+            f"to learn how far to trust a reader takes {_FEWEST} matches and {_FEWEST} "
+            f"non-matches likelier than {band[0]} without it, and the labels hold "
+            f"{matches} and {others}: label more pairs that look alike, or do without it"
+        )
     held_out = np.concatenate([chances for chances, _ in views])
     weights, held_out[counted] = fit_weights(
         np.vstack(found),

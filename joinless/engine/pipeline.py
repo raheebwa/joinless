@@ -75,6 +75,10 @@ _RANKED_AT = [GENERAL.index(name) for name in RANKED]
 _BATCH = 4096  # pairs compared, or read back, at once
 _PROFILES = 4096  # prepared right-hand rows kept for reuse
 _SAMPLE = 100_000  # rows of each list that word statistics are counted on
+_FEWEST = 10  # labelled matches to tune on: two in each fifth held out, or none may be
+# Rivals this close are left to a person. On two validation sets it cost no F1, and 0.05
+# took two right links from WDC Products and caught no wrong one.
+_TIE = 0.02
 _FEW = 0.05  # repeated matches up to this share are taken for labelling slips
 
 
@@ -158,27 +162,125 @@ class Engine:
         columns = [_names(schema).index(name) for name in names]
         everything = _evidence(_comparer(schema, rows), rows, matches)
         evidence = everything[:, columns]
-        groups: Sequence[Any] = options.pop("groups", range(len(pairs)))
-        once, _ = rows.distinct()
+        once, which = rows.distinct()
+        truth = rows.agreed(labels)
+        # A pair given twice, or once each way round, must be held out as one.
+        given = np.asarray(options.pop("groups", range(len(pairs))))[once]
+        groups = given[which].tolist()
         known = _linked(schema, everything[once])
         if confirmed:
             unaware = evidence.copy()
             unaware[:, [names.index(name) for name in CONFIRMED]] = np.nan
             evidence = np.vstack([evidence, unaware])
-            labels, groups = [*labels] * 2, [*groups] * 2
+            labels, groups = [*labels] * 2, groups * 2
         model, held_out = fit(evidence, labels, names, groups=groups, **options)
-        if one_to_one is None:
-            one_to_one = _repeated(matches, one_list) <= _FEW
-
-        # The one or two states of knowledge the pairs were learned from.
         views = [(held_out[once], known)]
         if confirmed:
             views.append((held_out[len(pairs) + once], np.zeros_like(known)))
         else:
             known[:] = False
+        if one_to_one is None:
+            one_to_one = _repeated(matches, one_list) <= _FEW
+        return cls._decided(
+            schema,
+            model,
+            rows,
+            views,
+            truth,
+            given.tolist(),
+            precision=precision,
+            one_to_one=one_to_one,
+            reader=reader,
+            read_band=read_band,
+            reads=reads,
+            question=question,
+        )
+
+    def tune(
+        self,
+        pairs: Sequence[Pair],
+        labels: Sequence[int],
+        *,
+        precision: float | None = None,
+        one_to_one: bool | None = None,
+        reader: Reader | None = None,
+        read_band: tuple[float, float] = (0.001, 0.995),
+        reads: int = 4,
+        question: str = "",
+    ) -> Engine:
+        """The same first look, with thresholds, and a second look, learned from new pairs.
+
+        For a list unlike the ones the model was fitted on, of which a few hundred pairs
+        have been checked. **They must be pairs the model was not fitted on**: it is far too
+        sure of those, and the thresholds would be as well.
+
+        Everything else is as for :meth:`fit`, except that ``one_to_one`` stays as it was
+        unless given, since a few pairs do not show whether links are.
+        """
+        rows = _Rows(pairs, self.schema.one_list)
+        truth = rows.agreed(labels)
+        matches = int(np.sum(truth))
+        if min(matches, len(truth) - matches) < _FEWEST:
+            raise ValueError(
+                f"tuning needs at least {_FEWEST} matches and {_FEWEST} non-matches, and "
+                f"was given {matches} and {len(truth) - matches}"
+            )
+        once, _ = rows.distinct()
+        linked = [k for k, label in zip(rows.keys, labels, strict=True) if label]
+        comparer = _comparer(self.schema, rows)
+        views = []
+        heeds = not set(CONFIRMED).isdisjoint(self.model.names)
+        for confirmed in [linked, []] if heeds else [[]]:
+            everything = _evidence(comparer, rows, confirmed)[once]
+            chances = self.model.probability(everything[:, self._columns])
+            views.append((chances, _linked(self.schema, everything)))
+        return self._decided(
+            self.schema,
+            self.model,
+            rows,
+            views,
+            truth,
+            range(len(once)),
+            precision=precision,
+            one_to_one=self.policy.one_to_one if one_to_one is None else one_to_one,
+            reader=reader,
+            read_band=read_band,
+            reads=reads,
+            question=question,
+            few=True,
+        )
+
+    @classmethod
+    def _decided(
+        cls,
+        schema: Schema,
+        model: TreeModel,
+        rows: _Rows,
+        views: Sequence[tuple[Doubles, Flags]],
+        truth: NDArray[Any],
+        groups: Sequence[Any],
+        *,
+        precision: float | None,
+        one_to_one: bool,
+        reader: Reader | None,
+        read_band: tuple[float, float],
+        reads: int,
+        question: str,
+        few: bool = False,
+    ) -> Self:
+        """Choose the policies, and learn the second look if there is a reader.
+
+        A view is one state of knowledge the distinct pairs were scored under, by a model
+        that had not seen them. ``few`` pairs are smoothed before the best F1 is sought. For
+        a precision they are not: ten matches would never prove one of 95%.
+        """
+        from joinless.engine.fit import smoothed
+
+        once, _ = rows.distinct()
+        rest = {"one_to_one": one_to_one, "margin": _TIE if one_to_one else 0.0}
 
         def choose(chances: Doubles, truth: NDArray[Any]) -> Policy:
-            if one_to_one and one_list:
+            if one_to_one and schema.one_list:
                 keys = [rows.keys[i] for i in once]
                 kept = np.concatenate(
                     [_survivors(keys, view) for view in np.split(chances, len(views))]
@@ -188,12 +290,11 @@ class Engine:
                 else:
                     chances, truth = chances[kept], truth[kept]
             if precision is None:
-                return Policy.for_f1(chances, truth, one_to_one=one_to_one)
-            return Policy.for_precision(
-                chances, truth, precision, one_to_one=one_to_one
-            )
+                if few:
+                    truth = smoothed(chances, truth)
+                return Policy.for_f1(chances, truth, **rest)
+            return Policy.for_precision(chances, truth, precision, **rest)
 
-        truth = np.asarray(labels)[once]
         policy = choose(
             np.concatenate([chances for chances, _ in views]),
             np.tile(truth, len(views)),
@@ -204,12 +305,13 @@ class Engine:
             rows.places()[once],
             views,
             truth,
-            np.asarray(groups)[once].tolist(),
+            groups,
             lambda wanted: _margins(reader, lambda i: rows.pair(once[i]), wanted),
             choose,
             band=read_band,
             reads=reads,
-            one_list=one_list,
+            one_list=schema.one_list,
+            rivals=not set(RIVALRY).isdisjoint(model.names),
             question=question,
         )
         return cls(schema, model, policy, second)
@@ -239,7 +341,7 @@ class Engine:
             background = _comparer(self.schema, rows, background)
         elif background.schema != self.schema:
             raise ValueError("the background was prepared under another schema")
-        everything = _evidence(background, rows, self._heeded(confirmed))
+        everything = _evidence(background, rows, confirmed)
         evidence = everything[:, self._columns]
         once, which = rows.distinct()
         chances, margins = self._look_again(
@@ -288,8 +390,8 @@ class Engine:
         Three copies of one thing are three links, unless the policy is one to one.
 
         ``confirmed`` holds the identifiers, left then right, of links a person has already
-        accepted. Each counts against any other link for its records, so give every one there
-        is, not only the new ones. A policy that is not one to one ignores them.
+        accepted. Each speaks for or against any other link for its records, as much as the
+        labelled pairs showed, so give every one there is, not only the new ones.
 
         ``reader`` is the one the engine was fitted with. Without it the engine answers from
         its first look alone, and the reason says so.
@@ -318,7 +420,7 @@ class Engine:
             comparer = Comparer(
                 self.schema, ours.sample(), () if one_list else theirs.sample()
             )
-            links = Confirmed(self._heeded(confirmed), one_list=one_list)
+            links = Confirmed(confirmed, one_list=one_list)
             index = Index.build(theirs, directory=Path(scratch) / "index")
             compared = _Compared(
                 Path(scratch),
@@ -405,11 +507,6 @@ class Engine:
         )
         margins[wanted] = _margins(reader, pair, wanted)
         return self.second.probability(places, chances, margins, known), margins
-
-    def _heeded(
-        self, confirmed: Iterable[tuple[str, str]]
-    ) -> Iterable[tuple[str, str]]:
-        return confirmed if self.policy.one_to_one else ()
 
     def _competes_from(self, policy: Policy) -> float:
         """In one list, pairs too unlikely to report still have a say in who gets whom."""
@@ -564,6 +661,16 @@ class _Rows:
         numbers: dict[tuple[str, str], int] = {}
         which = np.array([numbers.setdefault(k, len(numbers)) for k in self.keys])
         return np.unique(which, return_index=True)[1], which
+
+    def agreed(self, labels: Sequence[int]) -> NDArray[Any]:
+        """The label of each distinct pair."""
+        once, which = self.distinct()
+        given = np.asarray(labels)
+        truth = given[once]
+        if len(contrary := np.flatnonzero(given != truth[which])):
+            left, right = self.keys[contrary[0]]
+            raise ValueError(f"pair {left!r}, {right!r} is labelled both 0 and 1")
+        return np.asarray(truth)
 
     def pair(self, i: int) -> Pair:
         left, right = self.keys[i]
