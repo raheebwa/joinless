@@ -21,7 +21,8 @@ warns nobody.
 - `joinless.engine.sanctions`: name screening against the OFAC, UN, EU and UK lists. It
   answers `match`, `unsure` or `no match` with the reason. It helps a reviewer; it is not
   legal advice, and finding nobody is not clearance. Ships need an IMO number to match.
-- `evals/`: public benchmarks with their test answers held by a separate scorer.
+- `evals/`: public benchmarks with their test answers held by a separate scorer,
+  and tooling to collect, label twice and score real pairs newer than a frozen engine.
 
 ### Changed
 
