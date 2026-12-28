@@ -81,8 +81,14 @@ export = [
 # job installs `dev,neural` rather than every group, so they are absent when it runs.
 # Their absence is a property of the profile under test, not a defect in this code.
 module = [
+    "dedupe",
+    "duckdb",
     "lightgbm",
     "lightgbm.*",
+    "pyarrow",
+    "sklearn.*",
+    "splink",
+    "splink.*",
     "numba",
     "numba.*",
     "safetensors",
