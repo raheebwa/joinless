@@ -69,23 +69,23 @@ def test_added_matches_count_for_as_many_as_there_would_have_been() -> None:
     def link(left: str, right: str, decision: Decision) -> Link:
         return Link(left, right, 0.5, decision, "")
 
-    match, no = Decision.MATCH, Decision.NO_MATCH
-    asked = [("a", "1"), ("a", "2"), ("b", "3"), ("c", "4"), ("d", "5")]
+    match, no, unsure = Decision.MATCH, Decision.NO_MATCH, Decision.UNSURE
+    asked = [("a", "1"), ("a", "2"), ("b", "3"), ("c", "4"), ("d", "5"), ("d", "6")]
     part = Part(
         "history-toy",
         "valid",
         [f"{a}{b}" for a, b in asked],
         [(Row(a, {}), Row(b, {})) for a, b in asked],
-        [1, 0, 1, 0, 0],
+        [1, 0, 1, 0, 1, 0],
     )
     links = [
         link(*pair, said)
         for pair, said in zip(
-            asked, (match, no, no, match, Decision.UNSURE), strict=True
+            asked, (match, no, no, match, unsure, unsure), strict=True
         )
     ]
-    # Records a and b have a match, and stand for one record between them.
+    # Records a, b and d have a match, and each stands for half a record.
     assert starters.figures(part, links, 0.5) == (
-        "F1 40.0, precision 33.3, recall 50.0, unsure 28.6% of pairs, "
-        "per 1,000 records 333 wrong and 167 missed"
+        "F1 33.3, precision 33.3, recall 33.3, unsure 28.6% of pairs, "
+        "per 1,000 records 400 wrong, 200 missed and 200 left to a person"
     )

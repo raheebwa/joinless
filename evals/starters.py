@@ -55,23 +55,26 @@ def figures(part: Part, links: Sequence[Link], weight: float) -> str:
     """How right the answers are on records drawn as they fall."""
     matched = {a.id for (a, _), y in zip(part.pairs, part.labels, strict=True) if y}
     records = {a.id: weight if a.id in matched else 1.0 for a, _ in part.pairs}
-    sums = dict.fromkeys(("found", "wrong", "missed", "unsure", "pairs"), 0.0)
+    sums = dict.fromkeys(("found", "wrong", "missed", "handed", "unsure", "pairs"), 0.0)
     for link, label in zip(links, part.labels, strict=True):
         counts = records[link.left]
-        said = link.decision is Decision.MATCH
+        said, unsure = (link.decision is d for d in (Decision.MATCH, Decision.UNSURE))
         sums["pairs"] += counts
-        sums["unsure"] += counts * (link.decision is Decision.UNSURE)
+        sums["unsure"] += counts * unsure
         sums["found"] += counts * (said and label)
         sums["wrong"] += counts * (said and not label)
         sums["missed"] += counts * (label and not said)
+        sums["handed"] += counts * (label and unsure)
     found, wrong, missed = sums["found"], sums["wrong"], sums["missed"]
+    handed = sums["handed"]  # missed, but not silently: a person gets to see them
     per = 1000 / sum(records.values())
     return (
         f"F1 {200 * found / (2 * found + wrong + missed):.1f}, "
         f"precision {100 * found / max(found + wrong, 1e-9):.1f}, "
         f"recall {100 * found / (found + missed):.1f}, "
         f"unsure {100 * sums['unsure'] / sums['pairs']:.1f}% of pairs, per 1,000 records "
-        f"{wrong * per:.0f} wrong and {missed * per:.0f} missed"
+        f"{wrong * per:.0f} wrong, {(missed - handed) * per:.0f} missed and "
+        f"{handed * per:.0f} left to a person"
     )
 
 

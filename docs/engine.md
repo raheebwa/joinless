@@ -39,6 +39,66 @@ a0,Quillon kettle model 100,b1,lamp Quillon 200,0
 The columns of a list must have the names the model was fitted on. A list without the column that
 names its records is refused. A CSV cell may hold up to 16,777,216 characters.
 
+## Which model to start from
+
+| You have | Start with |
+|---|---|
+| Companies, research papers or grocery products, and no labels | the ready-made model for that kind |
+| The same, and 100 or more labelled pairs | that model, then `joinless tune` |
+| Any other list | label 100 to 500 pairs, then `joinless fit`, with `--reader` if you can |
+
+**Ready-made models.** `evals/starters.py` fits one per kind from public records, which
+`evals/history.py` collects. The repository holds no fitted model. Rename your columns to these; the
+one in bold is required:
+
+| Model | Columns | Fitted on |
+|---|---|---|
+| `companies` | **`name`**, `address`, `town`, `postcode`, `country`; right list also `former names` | UK contract awards against the UK company register |
+| `papers` | **`title`**, `authors`, `journal`, `year` | arXiv against Crossref |
+| `products` | **`name`**, `brand`, `size`; right list also `range`, `maker`, `category` | US groceries: Open Food Facts against USDA |
+
+This is how they did on records that were not used to fit them, with each record weighed against its
+other candidates. Counts are per 1,000 records of the left list. "Left to a person" are true matches
+answered `unsure`; "missed" are those answered `no match`.
+
+| Model | Threshold | Reader | F1 | Wrong links | Missed | Left to a person | Pairs `unsure` |
+|---|---|---|---|---|---|---|---|
+| `companies` | default | no | 94.5 | 14 | 71 | 0 | 0% |
+| `companies` | default | yes | 96.0 | 29 | 36 | 0 | 0% |
+| `companies` | `--precision 0.98` | no | 93.4 | 0 | 29 | 71 | 2.1% |
+| `companies` | `--precision 0.98` | yes | 94.0 | 7 | 36 | 50 | 0.8% |
+| `papers` | default | no | 99.6 | 0 | 7 | 0 | 0% |
+| `papers` | `--precision 0.98` | no | 99.6 | 7 | 0 | 0 | 0% |
+| `products` | default | no | 55.0 | 15 | 34 | 0 | 0% |
+| `products` | default | yes | 50.8 | 23 | 35 | 0 | 0% |
+| `products` | `--precision 0.98` | no | 29.3 | 1 | 7 | 47 | 19% |
+| `products` | `--precision 0.98` | yes | 37.0 | 8 | 9 | 39 | 20% |
+
+- **At the default threshold a model hardly ever says `unsure`. That does not mean it is certain**: it
+  means that one cut gave the best F1. Use a model made with `--precision 0.98` where a wrong link
+  costs more than a look by a person, as in payments, and the default where F1 is what counts.
+- The samples are small: 140 companies and 138 papers, so 7 in 1,000 is one link.
+- **`products` is not good enough to link by itself.** Only 0.7% of its pairs are matches, and with
+  `--precision 0.98` about two pairs per record are left to a person. Of the 98 matches it was tried
+  on, 9 came up naturally; the others were added and count for less. That is too few to say whether
+  the reader helps, or that 98% is kept.
+
+**Any other list.** No ready-made model covers it. One fitted on six sets of pairs and tried on a
+seventh did not come close enough to a model fitted on that seventh, so none is offered. These are F1
+scores with the reader:
+
+| Tried on | Fitted on six other sets | Fitted on 100 of its own pairs | On 500 | On all, thousands |
+|---|---|---|---|---|
+| Abt-Buy | 95 | 94 | 94 | 97 |
+| Walmart-Amazon | 82 | 82 | 87 | 91 |
+| Amazon-Google | 69 | 64 | 68 | 80 |
+| Companies | 75 | not measured | not measured | 96 |
+
+Every hundred held at least 10 matches. Tuning a ready-made model of another kind on the same hundred
+was no substitute without the reader: 61 against 81 on Abt-Buy and 41 against 70 on Walmart-Amazon.
+With it the two came close, and either could win. The scores for 100 and 500 pairs are means of four draws, which lay up to 10
+points apart, so check the result on pairs you kept back.
+
 ## Commands
 
 **Learn from labelled pairs.** Include pairs that look alike and are different:
@@ -71,8 +131,9 @@ record with its 20 likeliest candidates, so if half your records have a partner,
 Otherwise the model expects matches everywhere and links too much. On WDC Products, whose training
 pairs are 43% matches and whose validation pairs are 11%, saying so raised F1 from 54 to 66.
 
-**Fit a finished model to other lists.** A model learned from thousands of pairs can be used on
-lists unlike the ones it learned from, once a few hundred of their pairs are labelled:
+**Adjust a finished model to your lists.** A model learned from thousands of pairs of the same kind
+can be adjusted once 100 or more of your own pairs are labelled. For another kind of list, `fit` on
+those pairs is the safer choice:
 
 ```sh
 joinless tune model.json checked.csv -o tuned.json
