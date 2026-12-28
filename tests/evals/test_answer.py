@@ -116,6 +116,17 @@ def test_what_the_reader_has_not_read_is_named_and_a_margin_is_asked_for_once(
     assert path.read_text() == fast
 
 
+def test_a_second_folder_of_models_answers_under_its_own_name(
+    out: Path, models: Path
+) -> None:
+    run = ["--out", str(out), "--models", str(models), "--name", "careful"]
+
+    assert answer.main(run) == 0
+
+    names = {path.name for path in (out / "predictions").glob("*-papers.jsonl")}
+    assert names == {"careful-papers.jsonl", "careful-fast-papers.jsonl"}
+
+
 def test_a_domain_without_a_model_is_refused_before_anything_is_answered(
     out: Path, models: Path
 ) -> None:

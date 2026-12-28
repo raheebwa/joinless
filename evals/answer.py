@@ -12,6 +12,7 @@ there is to be fixed before the pairs are collected.
 candidates of its left record. ``joinless`` has a reader for the doubtful ones, whose margins
 are kept in CACHE.jsonl as in ``evals/benchmark.py``; a pair it lacks is read with ``--reader``,
 or else counts as not read and is listed in ``--wanted``. ``joinless-fast`` has no reader.
+``--name`` tells a second folder of models apart, such as those built with ``--precision``.
 
 ``--rivals`` is the folder whose history-<domain>/train.jsonl the ready-made models were fitted
 on. Splink and dedupe are fitted on it as ``evals/rivals.py`` describes, in the environment
@@ -93,7 +94,12 @@ def read_offered(out: Path, domain: str) -> Part:
 
 
 def answer(
-    out: Path, models: Path, margins: Path, reader: Path | None, wanted: Path | None
+    out: Path,
+    models: Path,
+    margins: Path,
+    reader: Path | None,
+    wanted: Path | None,
+    name: str,
 ) -> None:
     from evals.benchmark import Cached, report
     from joinless.engine.pipeline import Engine
@@ -119,8 +125,8 @@ def answer(
         cached = Cached(margins, (offered,), opened if reader else None)
         # A model that has not learned from a reader answers without one under both names.
         for system, told in (
-            ("joinless", cached if engine.second else None),
-            ("joinless-fast", None),
+            (name, cached if engine.second else None),
+            (f"{name}-fast", None),
         ):
             links = dict(
                 zip(
@@ -235,6 +241,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     who = parser.add_mutually_exclusive_group(required=True)
     who.add_argument("--models", type=Path)
     who.add_argument("--rivals", type=Path)
+    parser.add_argument("--name", default="joinless", help="What to call these models")
     parser.add_argument("--reader", type=Path)
     parser.add_argument("--margins", type=Path, help="DIR/margins.jsonl if not given")
     parser.add_argument("--wanted", type=Path, help="Add the pairs left unread here.")
@@ -244,7 +251,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         answer_with_rivals(args.out, args.rivals, args.tool or list(TOOLS))
     else:
         margins = args.margins or args.out / "margins.jsonl"
-        answer(args.out, args.models, margins, args.reader, args.wanted)
+        answer(args.out, args.models, margins, args.reader, args.wanted, args.name)
     return 0
 
 
