@@ -275,6 +275,8 @@ def test_accents_go_and_other_scripts_stay() -> None:
 def test_a_schema_needs_a_title_both_lists_have() -> None:
     with pytest.raises(ValueError, match="title"):
         Schema((Field("name", None, Role.TITLE),))
+    with pytest.raises(ValueError, match="one name"):
+        Schema((Field("name", "title", Role.TITLE),), one_list=True)
 
 
 class TestRivals:
@@ -307,6 +309,11 @@ class TestConfirmed:
     def test_only_other_links_of_a_record_count(self) -> None:
         links = Confirmed([("a", "x"), ("a", "x"), ("q", "z")])
         assert links.evidence(self.pairs).tolist() == [[0, 0], [1, 0], [0, 1], [0, 1]]
+
+    def test_in_one_list_a_link_counts_whichever_record_comes_first(self) -> None:
+        links = Confirmed([("b", "a"), ("a", "b"), ("c", "a")], one_list=True)
+        found = links.evidence([("a", "b"), ("b", "a"), ("b", "c"), ("d", "a")])
+        assert found.tolist() == [[1, 0], [0, 1], [1, 1], [0, 2]]
 
     def test_no_confirmed_links_is_unknown_and_not_none(self) -> None:
         assert np.isnan(Confirmed([]).evidence(self.pairs)).all()

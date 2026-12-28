@@ -56,7 +56,10 @@ class SecondLook:
 
     ``weights`` has one number per name in ``EVIDENCE``, then the constant. A pair is read if
     its first probability lies inside ``band`` and it is among the ``reads`` likeliest such
-    pairs of its left record. Pairs are always taken to be distinct.
+    pairs of its left record, or, in one list, of either of its records.
+
+    ``places`` numbers the two records of each pair. A number stands for one record: two
+    lists must not share any, and no pair may come twice.
     """
 
     weights: tuple[float, ...]
@@ -80,8 +83,8 @@ class SecondLook:
             found["reads"],
         )
 
-    def wants(self, places: Ints, chances: Doubles) -> Flags:
-        return _wanted(places, chances, self.band, self.reads)
+    def wants(self, places: Ints, chances: Doubles, *, one_list: bool) -> Flags:
+        return _wanted(places, chances, self.band, self.reads, one_list)
 
     def probability(
         self, places: Ints, chances: Doubles, margins: Doubles, known: Flags
@@ -105,6 +108,7 @@ def learn(
     *,
     band: tuple[float, float],
     reads: int,
+    one_list: bool,
 ) -> SecondLook:
     """Fit the weights and choose the policy, each on answers given without the pair's label.
 
@@ -115,7 +119,7 @@ def learn(
     from joinless.engine.fit import fit_weights
 
     _require(band, reads)
-    wanted = [_wanted(places, chances, band, reads) for chances, _ in views]
+    wanted = [_wanted(places, chances, band, reads, one_list) for chances, _ in views]
     margins = np.full(len(places), np.nan)
     either = np.flatnonzero(np.any(wanted, axis=0))
     margins[either] = read(either)
@@ -146,10 +150,9 @@ def evidence(places: Ints, chances: Doubles, margins: Doubles, known: Flags) -> 
     score = np.where(
         unread, first - (first <= 0), 0.5 * first + 1.2 * (np.nan_to_num(margins) - 1)
     )
-    leads = [
-        np.clip(score - _best_rival(places[:, side], score), -_FURTHEST, _FURTHEST)
-        for side in (0, 1)
-    ]
+    # Over both columns at once, since in one list a record may stand in either.
+    rival = _best_rival(places.T.ravel(), np.tile(score, 2)).reshape(2, -1)
+    leads = np.clip(score - rival, -_FURTHEST, _FURTHEST)
     return np.column_stack(
         [
             first,
@@ -164,7 +167,7 @@ def evidence(places: Ints, chances: Doubles, margins: Doubles, known: Flags) -> 
 
 def _best_rival(record: Ints, score: Doubles) -> Doubles:
     """For each pair, the best score among the other pairs of its record."""
-    order, rank = _ranked(record, score)
+    order, rank = _ranked(record, score, record)
     best = np.full(len(record), _NO_RIVAL)
     ahead = np.flatnonzero(rank > 0)
     # Ranked, a record's pairs are neighbours: its best is `rank` places back.
@@ -175,20 +178,27 @@ def _best_rival(record: Ints, score: Doubles) -> Doubles:
 
 
 def _wanted(
-    places: Ints, chances: Doubles, band: tuple[float, float], reads: int
+    places: Ints,
+    chances: Doubles,
+    band: tuple[float, float],
+    reads: int,
+    one_list: bool,
 ) -> Flags:
     inside = np.flatnonzero((chances > band[0]) & (chances < band[1]))
-    # Of equally likely pairs, the order of the right list decides, not that of the pairs.
-    inside = inside[np.argsort(places[inside, 1], kind="stable")]
-    order, rank = _ranked(places[inside, 0], chances[inside])
+    ours, theirs = places[inside].T
+    if one_list:
+        ours, theirs = np.append(ours, theirs), np.append(theirs, ours)
+        inside = np.tile(inside, 2)
+    # Of equally likely pairs the other record decides, not the order they came in.
+    order, rank = _ranked(ours, chances[inside], theirs)
     wanted = np.zeros(len(chances), dtype=bool)
     wanted[inside[order[rank < reads]]] = True
     return wanted
 
 
-def _ranked(record: Ints, score: Doubles) -> tuple[Ints, Ints]:
+def _ranked(record: Ints, score: Doubles, other: Ints) -> tuple[Ints, Ints]:
     """An order that puts a record's pairs together, best first, and each one's rank."""
-    order = np.lexsort((-score, record))
+    order = np.lexsort((other, -score, record))
     grouped = record[order]
     return order, np.arange(len(order)) - np.searchsorted(grouped, grouped)
 

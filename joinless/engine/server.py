@@ -65,10 +65,12 @@ class Service:
 
 
 def _linking(engine: Engine) -> Endpoint:
+    sides = ("left",) if engine.schema.one_list else ("left", "right")
+
     def link(document: Any) -> Any:
-        _check_fields(document, required=("left", "right"))
-        left, right = (_rows(document[side], side) for side in ("left", "right"))
-        return {"links": [asdict(found) for found in engine.link(left, right)]}
+        _check_fields(document, required=sides)
+        lists = [_rows(document[side], side) for side in sides]
+        return {"links": [asdict(found) for found in engine.link(*lists)]}
 
     return link
 
@@ -83,6 +85,8 @@ def _matching(engine: Engine, stock: list[Row]) -> Endpoint:
     def match(document: Any) -> Any:
         row = row_of(cells_of(document))
         near = [by_id[found.id] for found in index.candidates(row, _CANDIDATES)]
+        if engine.schema.one_list:  # where the same identifier is the same record
+            near = [other for other in near if other.id != row.id]
         links = engine.score_pairs([(row, other) for other in near], background)
         likely = [x for x in links if x.probability >= engine.policy.unsure_from]
         likely.sort(key=_probability, reverse=True)

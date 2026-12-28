@@ -120,11 +120,18 @@ class Field:
 
 @dataclass(frozen=True, slots=True)
 class Schema:
-    """The columns of two lists, paired and given roles."""
+    """The columns of two lists, paired and given roles.
+
+    With ``one_list`` both sides of a pair come from the same list, so an identifier means
+    the same record on either side.
+    """
 
     fields: tuple[Field, ...]
+    one_list: bool = False
 
     def __post_init__(self) -> None:
+        if self.one_list and any(f.left != f.right for f in self.fields):
+            raise ValueError("a column of one list has one name, on either side")
         if not any(f.role is Role.TITLE for f in self.paired):
             raise ValueError("a schema needs a title column that both lists have")
 
@@ -743,10 +750,17 @@ class Confirmed:
     0, because "nobody has checked" must not read as "checked, and there is none".
     """
 
-    def __init__(self, links: Iterable[tuple[str, str]]) -> None:
+    def __init__(
+        self, links: Iterable[tuple[str, str]], *, one_list: bool = False
+    ) -> None:
         self._links = set(links)
+        if one_list:  # where a link is the same link whichever record comes first
+            self._links = {(min(link), max(link)) for link in self._links}
         self._left = Counter(left for left, _ in self._links)
         self._right = Counter(right for _, right in self._links)
+        if one_list:
+            self._left = self._right = self._left + self._right
+            self._links |= {(b, a) for a, b in self._links}
 
     def evidence(self, pairs: Sequence[tuple[str, str]]) -> Floats:
         if not self._links:

@@ -10,13 +10,18 @@ goes over the pairs twice and keeps them on disk in between:
    best two per record (:class:`~joinless.engine.compare.Rivals`);
 2. read the evidence back in batches, add how far each pair leads its rivals, and score it.
 
-What stays in memory is about 60 bytes per record, one batch, the word statistics of a
+What stays in memory is about 60 bytes per record (140 within one list), one batch, the word statistics of a
 sample, and the pairs likely enough to be reported or read. The number of candidates does not matter.
 
 **The second look.** A ``reader`` is a slow, better judge of two texts. An engine fitted with
 one asks it about the doubtful pairs only (:mod:`joinless.engine.second`). The engine keeps
 its first look and that look's own policy, so it still works where the reader is missing, and
 then says so in the reason of every link.
+
+**One list.** To find the records of one list that are the same, its rows stand on both sides
+of every pair. An identifier is then one record wherever it stands, so rivals, confirmed links
+and the assignment are counted over both sides together. Everywhere below, a record has one
+number, and two lists share none: that is all it takes.
 """
 
 from __future__ import annotations
@@ -27,8 +32,8 @@ import sqlite3
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import closing
-from dataclasses import asdict
+from contextlib import ExitStack, closing
+from dataclasses import asdict, replace
 from functools import lru_cache
 from itertools import chain, islice
 from pathlib import Path
@@ -107,6 +112,7 @@ class Engine:
         reader: Reader | None = None,
         read_band: tuple[float, float] = (0.001, 0.995),
         reads: int = 4,
+        one_list: bool = False,
         **options: Any,
     ) -> Self:
         """Learn from labelled pairs. ``options`` go to :func:`joinless.engine.fit.fit`.
@@ -128,13 +134,18 @@ class Engine:
         With a ``reader``, pairs whose first probability lies inside ``read_band`` are read
         too, at most the ``reads`` likeliest of each left record, and the engine learns how
         far to trust what it says. Give the same reader to :meth:`link`.
+
+        With ``one_list`` both sides of the pairs come from one list, whose records are to be
+        linked with one another. A ``schema`` for one list says so itself.
         """
         from joinless.engine.fit import fit
 
         if not pairs:
             raise ValueError("fitting needs labelled pairs, and none were given")
-        rows = _Rows(pairs)
+        one_list = one_list or (schema is not None and schema.one_list)
+        rows = _Rows(pairs, one_list)
         schema = schema or infer_schema([*rows.left.values()], [*rows.right.values()])
+        schema = replace(schema, one_list=one_list)
         matches = [k for k, label in zip(rows.keys, labels, strict=True) if label]
         left_out = {*(() if rivals else RIVALRY), *(() if confirmed else CONFIRMED)}
         names = [name for name in _names(schema) if name not in left_out]
@@ -142,7 +153,7 @@ class Engine:
         everything = _evidence(_comparer(schema, rows), rows, matches)
         evidence = everything[:, columns]
         groups: Sequence[Any] = options.pop("groups", range(len(pairs)))
-        once = rows.distinct()
+        once, _ = rows.distinct()
         known = _linked(schema, everything[once])
         if confirmed:
             unaware = evidence.copy()
@@ -151,7 +162,7 @@ class Engine:
             labels, groups = [*labels] * 2, [*groups] * 2
         model, held_out = fit(evidence, labels, names, groups=groups, **options)
         if one_to_one is None:
-            one_to_one = _repeated(matches) <= _FEW
+            one_to_one = _repeated(matches, one_list) <= _FEW
 
         def choose(chances: Doubles, truth: Any) -> Policy:
             if precision is None:
@@ -175,10 +186,11 @@ class Engine:
             views,
             np.asarray(labels)[once],
             np.asarray(groups)[once].tolist(),
-            lambda wanted: _margins(reader, [pairs[once[i]] for i in wanted]),
+            lambda wanted: _margins(reader, [rows.pair(once[i]) for i in wanted]),
             choose,
             band=read_band,
             reads=reads,
+            one_list=one_list,
         )
         return cls(schema, model, policy, second)
 
@@ -202,42 +214,45 @@ class Engine:
         policy = self._policy(reader)
         if not pairs:
             return []
-        rows = _Rows(pairs)
+        rows = _Rows(pairs, self.schema.one_list)
         if not isinstance(background, Comparer):
             background = _comparer(self.schema, rows, background)
         elif background.schema != self.schema:
             raise ValueError("the background was prepared under another schema")
         everything = _evidence(background, rows, self._heeded(confirmed))
         evidence = everything[:, self._columns]
-        once = rows.distinct()
+        once, which = rows.distinct()
         chances, margins = self._look_again(
             reader,
             rows.places()[once],
             self.model.probability(evidence[once]),
             _linked(self.schema, everything[once]),
-            lambda i: pairs[once[i]],
+            lambda i: rows.pair(once[i]),
         )
-        place = {rows.keys[i]: at for at, i in enumerate(once.tolist())}
-        scored = {
-            (left, right): ScoredPair(left, right, float(chances[at]))
-            for (left, right), at in place.items()
-        }
-        verdicts = self._judge([*scored.values()], policy)
+        scored = [
+            ScoredPair(left, right, chance)
+            for (left, right), chance in zip(
+                (rows.keys[i] for i in once), chances.tolist(), strict=True
+            )
+        ]
+        verdicts = self._judge(scored, policy)
         return [
             self._link(
-                scored[key],
-                verdicts[scored[key]],
+                replace(scored[at], left=left.id, right=right.id),
+                verdicts[scored[at]],
                 evidence[i],
-                margins[place[key]],
+                margins[at],
                 first_look_only=reader is None and self.second is not None,
             )
-            for i, key in enumerate(rows.keys)
+            for i, ((left, right), at) in enumerate(
+                zip(pairs, which.tolist(), strict=True)
+            )
         ]
 
     def link(
         self,
         left: Iterable[Row],
-        right: Iterable[Row],
+        right: Iterable[Row] | None = None,
         *,
         limit: int = 20,
         confirmed: Iterable[tuple[str, str]] = (),
@@ -248,6 +263,10 @@ class Engine:
         Each left record is compared with its ``limit`` best candidates. One that appears in
         no link had no candidate worth a look.
 
+        An engine fitted on one list takes one list, and compares its records with one
+        another. Each pair comes once, with the smaller identifier, as text, on the left.
+        Three copies of one thing are three links, unless the policy is one to one.
+
         ``confirmed`` holds the identifiers, left then right, of links a person has already
         accepted. Each counts against any other link for its records, so give every one there
         is, not only the new ones. A policy that is not one to one ignores them.
@@ -256,28 +275,45 @@ class Engine:
         its first look alone, and the reason says so.
         """
         policy = self._policy(reader)
+        one_list = self.schema.one_list
+        if one_list != (right is None):
+            raise ValueError(
+                "this engine was fitted on one list, and links the records of one"
+                if one_list
+                else "this engine was fitted on two lists: give it both"
+            )
         with (
             tempfile.TemporaryDirectory(prefix="joinless-") as scratch,
-            closing(_Table(left, "left")) as ours,
-            closing(_Table(right, "right")) as theirs,
+            ExitStack() as tables,
         ):
+            ours = theirs = tables.enter_context(
+                closing(_Table(left, "left", "the list" if one_list else ""))
+            )
+            if right is not None:
+                theirs = tables.enter_context(closing(_Table(right, "right")))
             if not len(ours) or not len(theirs):
                 return
             for table in (ours, theirs):
                 table.require(self.schema)
-            comparer = Comparer(self.schema, ours.sample(), theirs.sample())
-            links = Confirmed(self._heeded(confirmed))
+            comparer = Comparer(
+                self.schema, ours.sample(), () if one_list else theirs.sample()
+            )
+            links = Confirmed(self._heeded(confirmed), one_list=one_list)
             index = Index.build(theirs, directory=Path(scratch) / "index")
             compared = _Compared(
                 Path(scratch),
                 len(comparer.names) + len(CONFIRMED),
                 len(ours),
-                len(theirs),
+                0 if one_list else len(theirs),
             )
             candidates = (
-                (key, found.id)
-                for key, several in index.candidates_many(ours, limit)
-                for found in several
+                _within(ours, index, limit)
+                if one_list
+                else (
+                    (key, found.id)
+                    for key, several in index.candidates_many(ours, limit)
+                    for found in several
+                )
             )
             for places, evidence in _compare(comparer, links, ours, theirs, candidates):
                 compared.add(places, evidence)
@@ -297,7 +333,7 @@ class Engine:
             at, places, chances, known = map(np.concatenate, zip(*found, strict=True))
             chances, margins = self._look_again(
                 reader,
-                places,
+                places + compared.shift,
                 chances,
                 known,
                 lambda i: (ours.row(places[i, 0]), theirs.row(places[i, 1])),
@@ -341,7 +377,9 @@ class Engine:
         margins = np.full(len(chances), np.nan)
         if reader is None or self.second is None:
             return chances, margins
-        wanted = np.flatnonzero(self.second.wants(places, chances))
+        wanted = np.flatnonzero(
+            self.second.wants(places, chances, one_list=self.schema.one_list)
+        )
         margins[wanted] = _margins(reader, map(pair, wanted.tolist()))
         return self.second.probability(places, chances, margins, known), margins
 
@@ -357,7 +395,8 @@ class Engine:
         verdicts = {pair: decide(pair.probability) for pair in scored}
         if policy.one_to_one:
             kept, dropped = assign(
-                pair for pair in scored if pair.probability >= policy.unsure_from
+                (pair for pair in scored if pair.probability >= policy.unsure_from),
+                one_list=self.schema.one_list,
             )
             rival: dict[ScoredPair, float] = {}
             for pair, winner in dropped:
@@ -397,6 +436,8 @@ class Engine:
             "policy": asdict(self.policy),
             "model": self.model.to_json(),
         }
+        if self.schema.one_list:
+            document["one_list"] = True
         if self.second is not None:
             document["second"] = asdict(self.second)
         path.write_text(json.dumps(document), encoding="utf-8")
@@ -413,8 +454,10 @@ class Engine:
                 Field(f["left"], f["right"], Role(f["role"]))
                 for f in document["fields"]
             ]
+            if not isinstance(one_list := document.get("one_list", False), bool):
+                raise TypeError("one_list is neither true nor false")
             return cls(
-                Schema(tuple(fields)),
+                Schema(tuple(fields), one_list),
                 TreeModel.from_json(document["model"]),
                 Policy(**document["policy"]),
                 SecondLook.from_json(document["second"])
@@ -429,46 +472,63 @@ class Engine:
             ) from error
 
 
-def _repeated(matches: Sequence[tuple[str, str]]) -> float:
+def _repeated(matches: Sequence[tuple[str, str]], one_list: bool) -> float:
     """The larger share, over the two lists, of matches whose record has another match."""
     shares = []
-    for records in zip(*matches, strict=True):
+    sides = [[*chain(*matches)]] if one_list else zip(*matches, strict=True)
+    for records in sides:
         times = Counter(records)
         shares.append(sum(times[r] > 1 for r in records) / len(records))
     return max(shares)
 
 
 class _Rows:
-    """The distinct rows of some pairs."""
+    """The distinct rows of some pairs. In one list, both sides are the same rows."""
 
-    def __init__(self, pairs: Iterable[Pair]) -> None:
+    def __init__(self, pairs: Iterable[Pair], one_list: bool) -> None:
+        self.one_list = one_list
         self.keys: list[tuple[str, str]] = []
         self.left: dict[str, Row] = {}
-        self.right: dict[str, Row] = {}
+        self.right: dict[str, Row] = self.left if one_list else {}
+        names = (
+            ("the list", "the list")
+            if one_list
+            else ("the left list", "the right list")
+        )
         for left, right in pairs:
-            for name, side, row in (
-                ("left", self.left, left),
-                ("right", self.right, right),
+            for name, side, row in zip(
+                names, (self.left, self.right), (left, right), strict=True
             ):
                 if side.setdefault(row.id, row) != row:
                     raise ValueError(
-                        f"identifier {row.id!r} names two different rows of the {name} list"
+                        f"identifier {row.id!r} names two different rows of {name}"
                     )
-            self.keys.append((left.id, right.id))
+            if one_list and left.id == right.id:
+                raise ValueError(f"record {left.id!r} is paired with itself")
+            key = left.id, right.id
+            # Comparing is not quite symmetric, so one list needs a rule for who is left.
+            self.keys.append((min(key), max(key)) if one_list else key)
 
     def places(self) -> Ints:
-        """Which record of each list a pair is about, counted from 0."""
-        lefts, rights = (
-            {key: i for i, key in enumerate(side)} for side in (self.left, self.right)
-        )
+        """The two records of each pair, by number: the left list's first, then the right's."""
+        lefts = {key: i for i, key in enumerate(self.left)}
+        rights = lefts
+        if not self.one_list:
+            rights = {key: i for i, key in enumerate(self.right, start=len(lefts))}
         return np.array([(lefts[a], rights[b]) for a, b in self.keys], dtype=np.int64)
 
-    def distinct(self) -> Ints:
-        """Where each pair is first named. Given twice, it must not be its own rival."""
-        first: dict[tuple[str, str], int] = {}
-        for i, key in enumerate(self.keys):
-            first.setdefault(key, i)
-        return np.array([*first.values()], dtype=np.int64)
+    def distinct(self) -> tuple[Ints, Ints]:
+        """Where each pair is first named, and for every pair which of those it is.
+
+        A pair given twice must not be its own rival.
+        """
+        numbers: dict[tuple[str, str], int] = {}
+        which = np.array([numbers.setdefault(k, len(numbers)) for k in self.keys])
+        return np.unique(which, return_index=True)[1], which
+
+    def pair(self, i: int) -> Pair:
+        left, right = self.keys[i]
+        return self.left[left], self.right[right]
 
 
 def _names(schema: Schema) -> tuple[str, ...]:
@@ -496,7 +556,8 @@ def _margins(reader: Reader, pairs: Iterable[Pair]) -> list[float]:
 
 
 def _comparer(schema: Schema, rows: _Rows, background: Iterable[Row] = ()) -> Comparer:
-    return Comparer(schema, rows.left.values(), chain(rows.right.values(), background))
+    others = () if rows.one_list else rows.right.values()
+    return Comparer(schema, rows.left.values(), chain(others, background))
 
 
 def _evidence(
@@ -504,16 +565,40 @@ def _evidence(
 ) -> Floats:
     """All evidence for pairs held in memory, in the order of ``_names``."""
     ours = {key: comparer.left(row) for key, row in rows.left.items()}
-    theirs = {key: comparer.right(row) for key, row in rows.right.items()}
+    theirs = ours
+    if not rows.one_list:
+        theirs = {key: comparer.right(row) for key, row in rows.right.items()}
     evidence = comparer.evidence((ours[a], theirs[b]) for a, b in rows.keys)
-    places, once = rows.places(), rows.distinct()
+    places, (once, _) = rows.places(), rows.distinct()
     ranked = evidence[:, _RANKED_AT]
-    columns = [evidence, Confirmed(confirmed).evidence(rows.keys)]
-    for side, records in enumerate((ours, theirs)):
-        rivals = Rivals(len(records))
+    rivals = Rivals(len(ours) + len(theirs))
+    for side in (0, 1):
         rivals.add(places[once, side], ranked[once])
-        columns.append(rivals.evidence(places[:, side], ranked))
-    return np.column_stack(columns)
+    links = Confirmed(confirmed, one_list=rows.one_list)
+    return np.column_stack(
+        [
+            evidence,
+            links.evidence(rows.keys),
+            *(rivals.evidence(places[:, side], ranked) for side in (0, 1)),
+        ]
+    )
+
+
+def _within(table: _Table, index: Index, limit: int) -> Iterator[tuple[str, str]]:
+    """Each candidate pair of one list once, however many of its two records found it.
+
+    That takes remembering what every record found, about 80 bytes for each.
+    """
+    limit = min(limit, len(table))
+    found = np.full((len(table), limit), -1, dtype=np.int32)
+    # One more than asked for, since a record finds itself.
+    for at, (key, several) in enumerate(index.candidates_many(table, limit + 1)):
+        others = [c.id for c in several if c.id != key][:limit]
+        places = [table.find(other)[0] for other in others]
+        found[at, : len(places)] = places
+        for place, other in zip(places, others, strict=True):
+            if place > at or at not in found[place]:
+                yield min(key, other), max(key, other)
 
 
 def _compare(
@@ -525,7 +610,8 @@ def _compare(
 ) -> Iterator[tuple[Ints, Floats]]:
     """Evidence for the candidates, a batch at a time, with where each record sits."""
 
-    @lru_cache(maxsize=1)
+    # Between two lists a left record's pairs arrive together; within one they do not.
+    @lru_cache(maxsize=_PROFILES if ours is theirs else 1)
     def left(key: str) -> tuple[int, Profile]:
         place, row = ours.find(key)
         return place, comparer.left(row)
@@ -549,8 +635,9 @@ class _Table:
     writes to once the list outgrows its cache.
     """
 
-    def __init__(self, rows: Iterable[Row], side: str) -> None:
+    def __init__(self, rows: Iterable[Row], side: str, name: str = "") -> None:
         self._side = side
+        self._name = name or f"the {side} list"
         self._size = 0
         self._db = sqlite3.connect("")
         self._db.execute(
@@ -569,7 +656,7 @@ class _Table:
             self._db.execute("INSERT INTO rows VALUES (?, ?, ?)", values)
         except sqlite3.IntegrityError as error:
             raise ValueError(
-                f"identifier {row.id!r} is used by more than one row of the {self._side} list"
+                f"identifier {row.id!r} is used by more than one row of {self._name}"
             ) from error
         self._size += 1
 
@@ -582,7 +669,7 @@ class _Table:
             if not missing:
                 return
         raise ValueError(
-            f"the {self._side} list has no column {min(missing)!r}, which names its records; "
+            f"{self._name} has no column {min(missing)!r}, which names its records; "
             f"its first row has {sorted(next(iter(self)).fields)}"
         )
 
@@ -622,11 +709,16 @@ class _Table:
 
 
 class _Compared:
-    """Compared pairs on disk, and in memory only what each record's best rivals scored."""
+    """Compared pairs on disk, and in memory only what each record's best rivals scored.
+
+    ``rights`` is 0 for one list, whose records are on both sides. ``shift`` turns places in
+    the lists into numbers that two lists do not share.
+    """
 
     def __init__(self, directory: Path, width: int, lefts: int, rights: int) -> None:
         self._width = width
-        self._rivals = Rivals(lefts), Rivals(rights)
+        self.shift = np.array([0, lefts if rights else 0], dtype=np.int64)
+        self._rivals = Rivals(lefts + rights)
         self._files = directory / "places", directory / "evidence"
         for file in self._files:
             file.touch()
@@ -636,8 +728,8 @@ class _Compared:
             places.tofile(out)
         with self._files[1].open("ab") as out:
             evidence.tofile(out)
-        for side, rivals in enumerate(self._rivals):
-            rivals.add(places[:, side], evidence[:, _RANKED_AT])
+        for records in (places + self.shift).T:
+            self._rivals.add(records, evidence[:, _RANKED_AT])
 
     def batches(self) -> Iterator[tuple[int, Ints, Floats]]:
         """Every pair in order, now that all rivals are known: start, places, evidence."""
@@ -664,7 +756,7 @@ class _Compared:
         return np.column_stack(
             [evidence]
             + [
-                r.evidence(places[:, side], ranked)
-                for side, r in enumerate(self._rivals)
+                self._rivals.evidence(records, ranked)
+                for records in (places + self.shift).T
             ]
         )

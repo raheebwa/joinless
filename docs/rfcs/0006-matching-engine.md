@@ -37,6 +37,8 @@ rows ──► Index ──► candidate pairs ──► Comparer ──► evid
 - `unsure` is an answer with a reason. It is given when the probability falls inside the
   policy's band, or when two candidates are too close to separate.
 - One-to-one is a policy, not a law. Lists that hold their own duplicates turn it off.
+- Two sides may be one list. An identifier is then one record on either side, which rivals,
+  confirmed links and the assignment all respect. Links are pairs; nothing groups them.
 - Every answer carries its evidence, so a reviewer sees why.
 
 ## Failure

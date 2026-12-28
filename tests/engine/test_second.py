@@ -19,7 +19,8 @@ PLAIN = SecondLook((1, 1, 0, 0, 0, 0, 0, 0, 0), POLICY, (0.01, 0.99), 2)
 
 
 def places(*pairs: tuple[int, int]) -> Any:
-    return np.array(pairs, dtype=np.int64)
+    """Records of two lists, which share no number."""
+    return np.array(pairs, dtype=np.int64) + [0, 100]
 
 
 def column(name: str, found: Any) -> list[float]:
@@ -34,14 +35,31 @@ def known(count: int) -> Any:
 def test_only_doubtful_pairs_are_read_and_only_the_likeliest_of_a_record() -> None:
     chances = np.array([0.5, 0.9, 0.2, 0.995, 0.005, 0.3])
     wanted = PLAIN.wants(
-        places((0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)), chances
+        places((0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)), chances, one_list=False
     )
     assert wanted.tolist() == [True, True, False, False, False, True]
 
 
 def test_which_of_equally_likely_pairs_is_read_does_not_depend_on_their_order() -> None:
     pairs, chances = places((0, 2), (0, 0), (0, 1)), np.full(3, 0.5)
-    assert PLAIN.wants(pairs, chances).tolist() == [False, True, True]
+    assert PLAIN.wants(pairs, chances, one_list=False).tolist() == [False, True, True]
+
+
+def test_in_one_list_a_pair_is_read_if_it_is_likely_for_either_of_its_records() -> None:
+    pairs = np.array([(0, 1), (0, 2), (0, 3), (3, 4)])
+    chances = np.array([0.9, 0.8, 0.7, 0.6])
+    once = replace(PLAIN, reads=1)
+    assert once.wants(pairs, chances, one_list=False).tolist() == [1, 0, 0, 1]
+    assert once.wants(pairs, chances, one_list=True).tolist() == [1, 1, 1, 1]
+    chances[3] = 0.8
+    assert once.wants(pairs, chances, one_list=True).tolist() == [1, 1, 0, 1]
+
+
+def test_in_one_list_a_rival_may_stand_on_either_side() -> None:
+    chances = 1 / (1 + np.exp(-np.array([2.0, 1.0])))
+    pairs = np.array([(0, 1), (1, 2)])
+    found = evidence(pairs, chances, np.full(2, np.nan), known(2))
+    assert column("smaller lead", found) == pytest.approx([1, -1])
 
 
 def test_an_unread_pair_leans_the_way_the_first_look_did() -> None:
@@ -109,7 +127,7 @@ def _doubtful(size: int) -> tuple[Any, Any, Any, Any]:
     chances = rng.uniform(0.4, 0.6, size)
     chances[:20], truth[:20] = 0.001, 0
     alone = np.arange(size, dtype=np.int64)
-    return np.column_stack([alone, alone]), chances, margins, truth
+    return np.column_stack([alone, alone + size]), chances, margins, truth
 
 
 def test_it_learns_to_trust_a_good_reader() -> None:
@@ -128,7 +146,15 @@ def test_it_learns_to_trust_a_good_reader() -> None:
 
     views = [(chances, known(400)), (chances, known(400))]
     look = learn(
-        pairs, views, truth, range(400), read, choose, band=(0.01, 0.99), reads=1
+        pairs,
+        views,
+        truth,
+        range(400),
+        read,
+        choose,
+        band=(0.01, 0.99),
+        reads=1,
+        one_list=False,
     )
     assert asked == [*range(20, 400)]  # once each, though two views asked for them
     margins[:20] = np.nan

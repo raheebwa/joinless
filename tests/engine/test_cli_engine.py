@@ -99,6 +99,37 @@ def test_fit_says_what_it_learnt_from_and_where_the_answers_change(
     assert earlier["policy"]["one_to_one"] is True
 
 
+def test_one_list_is_linked_with_itself(
+    lists: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model, out = tmp_path / "model.json", tmp_path / "links.csv"
+    left, right = (
+        list(csv.reader((lists / f"{side}.csv").open())) for side in ("left", "right")
+    )
+    both = table(tmp_path / "both.csv", *left, *right[1:])
+
+    assert main(["fit", str(lists / "pairs.csv"), "--one-list", "-o", str(model)]) == 0
+    assert "within one list" in capsys.readouterr().out
+    assert main(["link", str(both), "--model", str(model), "-o", str(out)]) == 0
+
+    links = list(csv.DictReader(out.open()))
+    found = [k for k in links if k["decision"] == "match"]
+    assert sum(k["left"][1:] == k["right"][1:] for k in found) >= 36
+
+
+def test_link_says_how_many_lists_the_model_was_fitted_on(
+    lists: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model, rows = tmp_path / "model.json", str(lists / "left.csv")
+    main(["fit", str(lists / "pairs.csv"), "--one-list", "-o", str(model)])
+    end = ["-o", str(tmp_path / "links.csv")]
+
+    assert main(["link", rows, rows, "--model", str(model), *end]) == 1
+    assert "fitted with --one-list: give one list" in capsys.readouterr().err
+    assert main(["link", rows, "--model", str(lists / "model.json"), *end]) == 1
+    assert "give the second list" in capsys.readouterr().err
+
+
 def test_screen_shows_who_the_party_may_be_and_why(
     lists: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

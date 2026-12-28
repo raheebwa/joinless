@@ -17,6 +17,8 @@ warns nobody.
 - A record-matching engine under `joinless.engine` (ADR-0018, RFC-0006): candidate search
   over lists of any size, evidence over many fields, a small fitted model, one-to-one
   linking, and `unsure` as an answer. Installed with the extras `engine` and `fit`.
+- One-list matching (`fit --one-list`, then `link` with a single list): finds the duplicates
+  inside a company's own customer, supplier or product list.
 - `joinless.engine.deep`, with the extra `deep`: a frozen, openly licensed model that reads
   doubtful pairs on the user's own processor, and `Engine.fit(..., reader=)`, which weighs
   what it says with the rest. Optional; nothing is trained or sent anywhere.

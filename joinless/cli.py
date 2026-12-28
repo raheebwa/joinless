@@ -1408,12 +1408,14 @@ def _cmd_fit(args: argparse.Namespace) -> None:
         labels,
         precision=args.precision,
         one_to_one=args.one_to_one,
+        one_list=args.one_list,
     )
     engine.save(args.output)
     print(
         f"fitted on {len(labels)} pairs, {sum(labels)} of them matches: match from "
         f"{engine.policy.match_at:.2f}, unsure from {engine.policy.unsure_from:.2f}, "
-        f"{'one to one' if engine.policy.one_to_one else 'many to many'}; "
+        f"{'one to one' if engine.policy.one_to_one else 'many to many'}"
+        f"{', within one list' if args.one_list else ''}; "
         f"written to {args.output}"
     )
 
@@ -1422,7 +1424,16 @@ def _cmd_link(args: argparse.Namespace) -> None:
     from joinless.engine.files import read_rows, write_links
 
     engine = _load_engine(args.model)
-    links = engine.link(read_rows(args.left), read_rows(args.right))
+    if engine.schema.one_list != (args.right is None):
+        raise ValueError(
+            f"{args.model} was fitted with --one-list: give one list, not two"
+            if engine.schema.one_list
+            else f"{args.model} was fitted on pairs from two lists: give the second list, "
+            "or fit a model with --one-list"
+        )
+    links = engine.link(
+        read_rows(args.left), read_rows(args.right) if args.right else None
+    )
     counts = write_links(args.output, links)
     answers = ", ".join(f"{n} {decision}" for decision, n in counts.most_common())
     print(f"{counts.total()} links written to {args.output}: {answers or 'none'}")
@@ -1596,7 +1607,7 @@ def _add_engine_parsers(
 ) -> None:
     fit_parser = subparsers.add_parser(
         "fit",
-        help="Learn from labelled pairs how to link two lists.",
+        help="Learn from labelled pairs how to link two lists, or one with itself.",
         description="Fit a matching model on labelled pairs. Needs the `fit` extra.",
     )
     fit_parser.add_argument(
@@ -1614,6 +1625,11 @@ def _add_engine_parsers(
         help="Share of `match` answers that must be right, such as 0.98; what falls "
         "short is answered `unsure`. Default: the single threshold with the best F1.",
     )
+    fit_parser.add_argument(
+        "--one-list",
+        action="store_true",
+        help="Both sides of the pairs come from one list, to find its duplicates.",
+    )
     several = fit_parser.add_mutually_exclusive_group()
     several.add_argument(
         "--one-to-one",
@@ -1630,11 +1646,14 @@ def _add_engine_parsers(
 
     link_parser = subparsers.add_parser(
         "link",
-        help="Link two lists with a fitted model.",
-        description="Compare two CSV or JSON Lines lists, each with an `id` column.",
+        help="Link two lists, or the records of one, with a fitted model.",
+        description="Compare two CSV or JSON Lines lists, each with an `id` column. With "
+        "a model fitted with --one-list, give one list to find its duplicates.",
     )
     link_parser.add_argument("left", type=Path, help="The left list.")
-    link_parser.add_argument("right", type=Path, help="The right list.")
+    link_parser.add_argument(
+        "right", type=Path, nargs="?", help="The right list, unless there is only one."
+    )
     link_parser.add_argument(
         "--model", required=True, type=Path, help="A model written by `joinless fit`."
     )

@@ -154,6 +154,30 @@ def test_link_answers_with_the_links_between_two_lists(ask: Ask) -> None:
     assert link["evidence"] == {"title: same words in any order": 100.0}
 
 
+def test_a_model_of_one_list_links_the_rows_of_one_list() -> None:
+    judge = engine()
+    schema = Schema((Field("title", "title", Role.TITLE),), one_list=True)
+    service = Service(Engine(schema, judge.model, judge.policy), STOCK)
+    rows = [
+        {"id": 1, "title": "clear Quillon hard shell case"},
+        {"id": 2, "title": "Marrowick built in oven"},
+        {"id": 3, "title": "Quillon clear hard shell case"},
+    ]
+    with running(Server(("127.0.0.1", 0), service)) as ask:
+        status, answer = ask("POST", "/link", {"left": rows})
+        assert status == 200
+        [link] = answer["links"]
+        assert (link["left"], link["right"], link["decision"]) == ("1", "3", "match")
+
+        status, answer = ask("POST", "/link", {"left": rows, "right": rows})
+        assert (status, answer) == (400, {"error": "unknown field 'right'"})
+
+        # The listed row with the same identifier is the record itself, not its double.
+        row = {"id": "b2", "title": "Marrowick built in oven"}
+        assert ask("POST", "/match", row) == (200, {"links": []})
+        assert ask("POST", "/match", {**row, "id": "n"})[1]["links"][0]["right"] == "b2"
+
+
 def test_match_answers_from_the_list_loaded_at_start_best_first(ask: Ask) -> None:
     status, answer = ask(
         "POST", "/match", {"id": "q", "name": "Marrowick oven built in"}

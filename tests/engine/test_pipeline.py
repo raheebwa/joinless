@@ -12,6 +12,7 @@ import warnings
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -473,6 +474,156 @@ def test_lists_with_nothing_in_common_link_nothing(reading: Engine) -> None:
     assert list(reading.link(left, right, reader=Oracle())) == []
 
 
+# --- one list, compared with itself ----------------------------------------------------
+
+
+def copies(size: int, seed: int, third: bool = False) -> list[Row]:
+    """One list naming each product twice, or three times. A copy's letter comes first, so
+    that copies are far apart, and its number says what it is a copy of."""
+    left, right = catalogue(size, seed)
+    rows = [Row(f"a{r.id[1:]}", r.fields) for r in left]
+    for r in right:
+        fields = {"name": r.fields["title"], "price": r.fields["cost"]}
+        rows.append(Row(f"b{r.id[1:]}", fields))
+        if third:
+            words = " ".join(reversed(fields["name"].split()))
+            rows.append(Row(f"c{r.id[1:]}", {**fields, "name": words}))
+    random.Random(seed).shuffle(rows)
+    return rows
+
+
+def same(left: str, right: str) -> bool:
+    return left[1:] == right[1:]
+
+
+def within(rows: list[Row], seed: int) -> tuple[list[Pair], list[int]]:
+    """Pairs of the list, in no particular order or direction. A third have no partner."""
+    rng = random.Random(seed)
+    pairs = [
+        (a, b)
+        for a, b in combinations(rows, 2)
+        if (int(a.id[1:]) % 3 if same(a.id, b.id) else rng.random() < 0.05)
+    ]
+    pairs = [pair if rng.random() < 0.5 else pair[::-1] for pair in pairs]
+    return pairs, [int(same(a.id, b.id)) for a, b in pairs]
+
+
+@pytest.fixture(scope="module")
+def one_list() -> Engine:
+    pairs, labels = within(copies(120, seed=31), seed=31)
+    return Engine.fit(pairs, labels, one_list=True, reader=Oracle(), **QUICK)
+
+
+def test_one_list_is_linked_with_itself(one_list: Engine) -> None:
+    rows = copies(100, seed=32)
+    links = list(one_list.link(iter(rows)))
+    assert all(k.left < k.right for k in links)
+    assert len({(k.left, k.right) for k in links}) == len(links)
+    matches = [k for k in links if k.decision is Decision.MATCH]
+    correct = sum(same(k.left, k.right) for k in matches)
+    assert correct / len(matches) > 0.9
+    assert correct > 80
+    # One to one: a record is in one match, whichever side it stands on.
+    used = [record for k in matches for record in (k.left, k.right)]
+    assert len(set(used)) == len(used)
+
+
+def test_copies_beyond_two_are_all_linked_if_the_labels_were() -> None:
+    pairs, labels = within(copies(80, seed=33, third=True), seed=33)
+    engine = Engine.fit(pairs, labels, one_list=True, **QUICK)
+    assert not engine.policy.one_to_one
+    links = engine.link(copies(40, seed=34, third=True))
+    found = {
+        (k.left, k.right)
+        for k in links
+        if k.decision is Decision.MATCH and same(k.left, k.right)
+    }
+    whole = [
+        i
+        for i in range(40)
+        if {(f"a{i}", f"b{i}"), (f"a{i}", f"c{i}"), (f"b{i}", f"c{i}")} <= found
+    ]
+    assert len(whole) > 25
+
+
+def test_which_of_two_records_is_named_first_does_not_matter(one_list: Engine) -> None:
+    rows = {r.id: r for r in copies(20, seed=35)}
+    linked = list(one_list.link(rows.values(), limit=40, reader=Oracle()))
+    everything = replace(one_list.policy, unsure_from=0.0)
+    pairs = [
+        (rows[k.right], rows[k.left])
+        for k in Engine(one_list.schema, one_list.model, everything).link(
+            rows.values(), limit=40
+        )
+    ]
+    scored = {
+        (k.right, k.left): k
+        for k in one_list.score_pairs(
+            pairs + [pair[::-1] for pair in pairs[:9]], reader=Oracle()
+        )
+    }
+    assert len(scored) == len(pairs) + 9
+    assert linked
+    for link in linked:
+        turned = scored[link.left, link.right]
+        assert (link.decision, link.reason) == (turned.decision, turned.reason)
+        assert link.probability == pytest.approx(turned.probability)
+        assert link.evidence == pytest.approx(turned.evidence)
+    both_ways = [scored[pair[1].id, pair[0].id] for pair in pairs[:9]]
+    assert [k.probability for k in both_ways] == [
+        scored[pair[0].id, pair[1].id].probability for pair in pairs[:9]
+    ]
+
+
+def test_within_one_list_a_confirmed_link_counts_on_either_side(
+    one_list: Engine,
+) -> None:
+    rows = {r.id: r for r in copies(20, seed=36)}
+    pairs = [(rows["a4"], rows["b4"])]
+    for known in ([("a4", "z")], [("z", "a4")]):
+        (link,) = one_list.score_pairs(pairs, rows.values(), confirmed=known)
+        assert (link.evidence[CONFIRMED[0]], link.evidence[CONFIRMED[1]]) == (1, 0)
+    (own,) = one_list.score_pairs(pairs, rows.values(), confirmed=[("b4", "a4")])
+    assert (own.evidence[CONFIRMED[0]], own.evidence[CONFIRMED[1]]) == (0, 0)
+
+
+def test_an_engine_is_given_as_many_lists_as_it_was_fitted_on(
+    engine: Engine, one_list: Engine
+) -> None:
+    left, _ = catalogue(3, seed=7)
+    with pytest.raises(ValueError, match="fitted on two lists"):
+        list(engine.link(left))
+    with pytest.raises(ValueError, match="fitted on one list"):
+        list(one_list.link(left, left))
+    with pytest.raises(
+        ValueError, match=r"'L0' is used by more than one row of the list"
+    ):
+        list(one_list.link([*left, left[0]]))
+    with pytest.raises(ValueError, match="'L0' is paired with itself"):
+        one_list.score_pairs([(left[0], left[0])])
+    with pytest.raises(ValueError, match="'L0' names two different rows of the list"):
+        one_list.score_pairs(
+            [(left[0], left[1]), (left[2], Row("L0", {"name": "other"}))]
+        )
+    assert list(one_list.link(left[:1])) == list(one_list.link([])) == []
+
+
+def test_a_schema_says_whether_there_is_one_list(
+    one_list: Engine, tmp_path: Path
+) -> None:
+    assert one_list.schema.one_list
+    pairs, labels = within(copies(40, seed=31), seed=31)
+    given = Engine.fit(pairs, labels, schema=one_list.schema, **QUICK)
+    assert given.schema == one_list.schema
+    path = tmp_path / "engine.json"
+    one_list.save(path)
+    rows = copies(20, seed=37)
+    assert list(Engine.load(path).link(rows)) == list(one_list.link(rows))
+    path.write_text(json.dumps({**json.loads(path.read_text()), "one_list": "no"}))
+    with pytest.raises(UnusableModel, match="neither true nor false"):
+        Engine.load(path)
+
+
 def test_without_rivals_each_pair_is_judged_alone(alone: Engine) -> None:
     left, right = catalogue(5, seed=11)
     pairs = [(a, b) for a in left for b in right]
@@ -507,7 +658,7 @@ def test_a_schema_can_be_given_or_guessed(engine: Engine) -> None:
     }
     pairs, labels = labelled(40, seed=1)
     given = Engine.fit(pairs, labels, schema=engine.schema, rounds=5, leaves=4, seeds=1)
-    assert given.schema is engine.schema
+    assert given.schema == engine.schema
 
 
 def test_a_saved_engine_gives_the_same_links(engine: Engine, tmp_path: Path) -> None:

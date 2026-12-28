@@ -1,7 +1,7 @@
 # Running the matching engine
 
-The engine links two lists of records, matches one record against a list, and screens names
-against sanctions lists ([ADR-0018](adrs/0018-full-matching-engine.md),
+The engine links two lists of records, finds the duplicates within one, matches one record
+against a list, and screens names against sanctions lists ([ADR-0018](adrs/0018-full-matching-engine.md),
 [RFC-0006](rfcs/0006-matching-engine.md)). It runs on your machine and connects to nothing.
 
 ## Install
@@ -75,6 +75,19 @@ a0,b0,0.9796572108982684,match,98% likely to be the same
 Write to `links.jsonl` to get the evidence behind each answer as well. A record that appears in no
 link had no candidate worth a look. While it runs, the lists are kept in temporary files that are
 deleted at the end.
+
+**Find the duplicates in one list.** Label pairs of its own records, both sides from the same list,
+and fit with `--one-list`. Then give `link` that list alone:
+
+```sh
+joinless fit pairs.csv --one-list -o duplicates.json
+joinless link customers.csv --model duplicates.json -o links.csv
+```
+
+An identifier is then the same record on either side. Each pair is answered once, and never a
+record with itself. Three copies of one customer are three links: nothing groups them. If each
+record has at most one double, the answer is one to one, as above. A model fitted this way takes
+one list and any other takes two; `link` refuses the wrong number.
 
 **Screen a name.** Download the lists yourself; nothing here fetches them:
 
@@ -198,7 +211,8 @@ curl http://127.0.0.1:8080/link -d '{
 ```
 
 It answers `{"links": [...]}`, each with `left`, `right`, `probability`, `decision` (`match`,
-`unsure` or `no_match`), `reason` and `evidence`.
+`unsure` or `no_match`), `reason` and `evidence`. With a model fitted with `--one-list`, send
+`left` alone.
 
 **`POST /match`** compares one record with the list loaded at the start, and answers in the same
 form, best first:
@@ -207,6 +221,7 @@ form, best first:
 curl http://127.0.0.1:8080/match -d '{"id": "q", "name": "Quillon kettle model 100"}'
 ```
 
+With a model fitted with `--one-list`, the listed row that has the record's own `id` is left out.
 It sees one record at a time, so it cannot know that a listed record suits another one better. Use
 `/link` or `joinless link` when you have the whole list.
 
