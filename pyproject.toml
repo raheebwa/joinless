@@ -30,6 +30,10 @@ dev = [
     # makes that statement true rather than aspirational.
     "hypothesis>=6.140",
 ]
+# The matching engine (ADR-0018). numpy stays out of the base profile (ADR-0014).
+engine = ["numpy>=2.0"]
+# Fitting a model from labelled pairs. Running a fitted one needs only `engine`.
+fit = ["numpy>=2.0", "lightgbm>=4.5"]
 # `tokenizers` is the standalone Rust tokenizer, not `transformers`: an ONNX graph
 # takes token ids, so an inference-only install still needs something to produce
 # them, and this is the smallest thing that does (ADR-0017). It depends on
@@ -61,6 +65,8 @@ export = [
 # job installs `dev,neural` rather than every group, so they are absent when it runs.
 # Their absence is a property of the profile under test, not a defect in this code.
 module = [
+    "lightgbm",
+    "lightgbm.*",
     "huggingface_hub",
     "huggingface_hub.*",
     "onnx",
