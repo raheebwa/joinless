@@ -243,3 +243,15 @@ faisal fatima aisha hasan reza mohammadi hosseini ahmadi karimi mehdi hamad mali
 ahmed singh kumar sharma patel gupta das devi ram begum akhtar yilmaz kaya demir celik mehmet
 mohamed diallo traore musa abubakar okafor
 """
+
+# Words of company names that say what a company does or where, not which one it is.
+TRADE_WORDS = """
+agency airlines airways aviation bank banking business center centre chemical commercial
+commerce company construction consulting corporation development electronics energy engineering
+enterprise enterprises establishment exchange export factory finance financial first foundation
+fund general global group holding holdings import industrial industries industry institute
+insurance international investment investments logistics machinery management marine maritime
+materials metal metals mining national new oil petroleum plant production products project
+public research science scientific service services shipping society state steel supply
+technical technologies technology trade trading transport union university world
+"""

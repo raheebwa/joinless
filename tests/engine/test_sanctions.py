@@ -296,7 +296,6 @@ def test_a_party_of_unknown_kind_is_compared_with_every_kind(
 
 def test_a_party_on_no_list_gets_no_hits(screener: Screener) -> None:
     assert screener.screen(Party("Mirabel Hopfenstrand", birth="1977")) == []
-    assert screener.screen(Party("...")) == []
 
 
 def test_hits_come_best_first(screener: Screener) -> None:

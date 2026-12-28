@@ -16,11 +16,12 @@ from xml.etree.ElementTree import Element
 
 from joinless.engine.sanctions.countries import country_code
 from joinless.engine.sanctions.parties import (
+    TAX_OFFICE_LABEL,
     Birth,
     Kind,
     ListedName,
     ListedParty,
-    clean_identifier,
+    identifier_codes,
     parse_birth,
 )
 
@@ -41,10 +42,9 @@ _NOT_AN_IDENTIFIER = re.compile(
     r"prohibited|determination|phone|gazette|owner",
     re.IGNORECASE,
 )
-# The Russian KPP says where a company pays tax, so many unrelated companies share one.
+# The shape of a Russian tax office code (KPP). It is a passport's shape too, so it counts
+# only beside the label.
 _TAX_OFFICE = re.compile(r"\d{4}01\d{3}")
-# Words holding a digit, for the fields that mix numbers with prose.
-_CODE_RUN = re.compile(r"[^\W_]*\d[^\W_]*(?:-[^\W_]+)*")
 _OFAC_LATIN_SCRIPT = "215"
 
 
@@ -55,13 +55,17 @@ def read_ofac(path: Path, advanced: Path | None = None) -> list[ListedParty]:
     names in their own script are added.
     """
     native = _native_names(advanced) if advanced else {}
-    return _some(path, (_ofac_party(entry, native) for entry in _root(path, "sdnList")))
+    return _some(
+        path,
+        (
+            _ofac_party(entry, native)
+            for entry in _root(path, "sdnList").iterfind("sdnEntry")
+        ),
+    )
 
 
-def _ofac_party(entry: Element, native: dict[str, list[str]]) -> ListedParty | None:
-    kind = entry.findtext("sdnType")
-    if kind is None:
-        return None
+def _ofac_party(entry: Element, native: dict[str, list[str]]) -> ListedParty:
+    kind = entry.findtext("sdnType", "")
     uid = entry.findtext("uid", "")
     names = [_joined(entry, "firstName", "lastName")]
     weak = [False]
@@ -152,11 +156,11 @@ def read_ofac_csv(sdn: Path, alt: Path, add: Path) -> list[ListedParty]:
                     *(fact.split(",")[-1] for fact in facts if fact.startswith("POB ")),
                 ],
                 identifiers=[
-                    run
+                    fact
                     for fact in facts
                     if not _NOT_AN_IDENTIFIER.search(fact)
                     and not fact.startswith(("DOB", "POB"))
-                    for run in _CODE_RUN.findall(fact)
+                    and any(char.isdigit() for char in fact)
                 ],
             )
 
@@ -185,7 +189,7 @@ def read_un(path: Path) -> list[ListedParty]:
     return _some(path, (*people, *others))
 
 
-def _un_party(entry: Element, kind: Kind) -> ListedParty | None:
+def _un_party(entry: Element, kind: Kind) -> ListedParty:
     prefix = entry.tag
     parts = ("FIRST_NAME", "SECOND_NAME", "THIRD_NAME", "FOURTH_NAME")
     names = [(_joined(entry, *parts), False)]
@@ -218,17 +222,17 @@ def _un_party(entry: Element, kind: Kind) -> ListedParty | None:
 
 def read_eu(path: Path) -> list[ListedParty]:
     """The EU consolidated financial sanctions list, format 1.1."""
-    return _some(path, (_eu_party(entry) for entry in _root(path, "export")))
+    return _some(path, map(_eu_party, _root(path, "export").iterfind("sanctionEntity")))
 
 
-def _eu_party(entry: Element) -> ListedParty | None:
+def _eu_party(entry: Element) -> ListedParty:
     subject = entry.find("subjectType")
-    if subject is None:
-        return None
     return _party(
         "EU",
         entry.get("euReferenceNumber", ""),
-        _EU_KINDS.get(subject.get("code", ""), Kind.UNKNOWN),
+        Kind.UNKNOWN
+        if subject is None
+        else _EU_KINDS.get(subject.get("code", ""), Kind.UNKNOWN),
         [
             (
                 alias.get("wholeName", ""),
@@ -249,7 +253,12 @@ def _eu_party(entry: Element) -> ListedParty | None:
             if place.tag in {"citizenship", "address", "birthdate"}
         ],
         identifiers=[
-            document.get("number", "") for document in entry.iterfind("identification")
+            number
+            for document in entry.iterfind("identification")
+            if not (
+                _TAX_OFFICE.fullmatch(number := document.get("number", ""))
+                and TAX_OFFICE_LABEL.search(document.findtext("remark", ""))
+            )
         ],
         un_reference=entry.get("unitedNationId", ""),
     )
@@ -257,13 +266,12 @@ def _eu_party(entry: Element) -> ListedParty | None:
 
 def read_uk(path: Path) -> list[ListedParty]:
     """The UK Sanctions List, which replaced OFSI's consolidated list in January 2026."""
-    return _some(path, (_uk_party(entry) for entry in _root(path, "Designations")))
+    return _some(
+        path, map(_uk_party, _root(path, "Designations").iterfind("Designation"))
+    )
 
 
-def _uk_party(entry: Element) -> ListedParty | None:
-    kind = entry.findtext("IndividualEntityShip")
-    if kind is None:
-        return None
+def _uk_party(entry: Element) -> ListedParty:
     # The main name can appear anywhere in the list of names.
     names = sorted(
         entry.iterfind("Names/Name"),
@@ -274,7 +282,7 @@ def _uk_party(entry: Element) -> ListedParty | None:
     return _party(
         "UK",
         entry.findtext("UniqueID", ""),
-        _UK_KINDS.get(kind, Kind.UNKNOWN),
+        _UK_KINDS.get(entry.findtext("IndividualEntityShip", ""), Kind.UNKNOWN),
         [
             *(
                 (
@@ -293,7 +301,7 @@ def _uk_party(entry: Element) -> ListedParty | None:
             *_texts(entry, ".//CurrentBelievedFlagOfShip"),
         ],
         identifiers=[
-            run
+            text
             for tag in (
                 "PassportNumber",
                 "NationalIdentifierNumber",
@@ -301,7 +309,6 @@ def _uk_party(entry: Element) -> ListedParty | None:
                 "IMONumber",
             )
             for text in _texts(entry, f".//{tag}")
-            for run in ([text] if len(text) <= 20 else _CODE_RUN.findall(text))
         ],
         un_reference=entry.findtext("UNReferenceNumber", "").strip(),
     )
@@ -317,9 +324,9 @@ def _root(path: Path, expected: str) -> Element:
     return root
 
 
-def _some(path: Path, parties: Iterable[ListedParty | None]) -> list[ListedParty]:
+def _some(path: Path, parties: Iterable[ListedParty]) -> list[ListedParty]:
     """Refuse an empty result: screening against nothing clears everybody."""
-    found = [party for party in parties if party is not None]
+    found = list(parties)
     if not found:
         raise ValueError(f"{path}: holds no listed parties")
     return found
@@ -343,11 +350,7 @@ def _party(
     if not spellings:
         raise ValueError(f"{source} entry {party_id!r} has no name")
     dates: list[Birth] = [birth for text in births if (birth := parse_birth(text))]
-    codes = [
-        code
-        for text in identifiers
-        if len(code := clean_identifier(text)) >= 5 and not _TAX_OFFICE.fullmatch(code)
-    ]
+    codes = [code for text in identifiers for code in identifier_codes(text)]
     return ListedParty(
         source=source,
         id=party_id,

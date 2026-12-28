@@ -36,6 +36,10 @@ _SANCTIONS: dict[str, Callable[..., list[ListedParty]]] = {
 }
 _Parsed = TypeVar("_Parsed")
 
+# A quote left open takes in the rest of the file, so there has to be a limit. Python's own,
+# 131,072 characters, is less than one long document.
+LONGEST_CELL = 16 * 1024 * 1024
+
 _LINK_COLUMNS = ("left", "right", "probability", "decision", "reason")
 
 
@@ -182,6 +186,7 @@ def _lines(path: Path) -> Iterator[str]:
 
 def _csv_cells(path: Path) -> Iterator[tuple[int, dict[str, str]]]:
     """Each row by column name, with the line it starts on: a quoted cell may span lines."""
+    csv.field_size_limit(LONGEST_CELL)
     table = csv.reader(_lines(path), strict=True)
     with _at(path, 1):
         header = next(table, None)

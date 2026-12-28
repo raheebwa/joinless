@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from joinless.engine import files
 from joinless.engine.files import (
     BadRow,
     read_pairs,
@@ -63,6 +64,23 @@ def test_the_mark_spreadsheets_put_before_the_header_is_not_part_of_it(
     path = written(tmp_path, "L.CSV", b"\xef\xbb\xbfid,name\r\n\r\n1,Quillon\r\n")
 
     assert list(read_rows(path)) == [Row("1", {"name": "Quillon"})]
+
+
+def test_a_cell_may_hold_a_long_document(tmp_path: Path) -> None:
+    text = "Quillon " * 100_000
+    path = written(tmp_path, "l.csv", f"id,name\n1,{text}\n")
+
+    assert list(read_rows(path)) == [Row("1", {"name": text})]
+
+
+def test_a_cell_past_the_limit_is_reported_rather_than_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(files, "LONGEST_CELL", 10)
+    path = written(tmp_path, "l.csv", "id,name\n1,Quillon\n2,Quillon kettle\n")
+
+    with pytest.raises(BadRow, match=r"l\.csv:3: field larger than field limit"):
+        list(read_rows(path))
 
 
 def test_rows_are_read_as_they_are_asked_for(tmp_path: Path) -> None:

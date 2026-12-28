@@ -324,6 +324,134 @@ def test_a_query_of_common_terms_alone_still_has_candidates() -> None:
     assert len(found(index, "steel", limit=10)) == 10
 
 
+def crowded(*special: Row, everywhere: str = "") -> Index:
+    """A list where Tarvex, Quillon and Ostrel are each as common as names get.
+
+    The special rows come last, so they are the last any reading in order would reach.
+    """
+    rng = random.Random(3)
+    crowd = []
+    for number in range(900):
+        first, last, town = (invented_word(rng) for _ in range(3))
+        name = [f"Tarvex {last}", f"{first} Quillon", f"{first} {last}"][number % 3]
+        town = "Ostrel" if number % 3 == 2 else town
+        fields = {"name": f"{name} {everywhere}", "town": town}
+        crowd.append(Row(f"n{number}", fields))
+    return Index.build([*crowd, *special])
+
+
+@pytest.mark.usefixtures("small_budget")
+@pytest.mark.parametrize("everywhere", ["", "Limited"])
+def test_two_common_names_find_the_row_that_holds_both(everywhere: str) -> None:
+    index = crowded(
+        Row("it", {"name": f"Quillon Tarvex {everywhere}"}), everywhere=everywhere
+    )
+    assert found(index, f"Tarvex Quillon {everywhere}")[0] == "it"
+
+
+@pytest.mark.usefixtures("small_budget")
+def test_a_common_name_and_a_common_town_find_the_row_that_holds_both() -> None:
+    index = crowded(Row("it", {"name": "Tarvex", "town": "Ostrel"}))
+    query = Row("query", {"city": "Ostrel", "customer": "Tarvex"})
+    assert index.candidates(query)[0].id == "it"
+
+
+@pytest.mark.usefixtures("small_budget")
+@pytest.mark.parametrize(
+    ("stored", "asked"),
+    [
+        ("ze.quill@mail.example", "ZE.QUILL@MAIL.EXAMPLE"),
+        ("417 220 9051", "417-220-9051"),
+    ],
+)
+def test_a_shared_contact_decides_between_rows_of_one_common_name(
+    stored: str, asked: str
+) -> None:
+    index = crowded(Row("it", {"name": "Tarvex", "contact": stored}))
+    query = Row("query", {"customer": "Tarvex", "reach": asked})
+    assert index.candidates(query)[0].id == "it"
+
+
+@pytest.mark.usefixtures("small_budget")
+def test_rows_of_one_common_name_are_ordered_by_their_other_fields() -> None:
+    namesakes = [Row(f"n{i}", {"name": "Tarvex", "town": "Plovra"}) for i in range(500)]
+    index = Index.build([*namesakes, Row("it", {"name": "Tarvex", "town": "Ostrel"})])
+    ranked = index.candidates(Row("query", {"name": "Tarvex", "town": "Ostrel"}))
+    assert ranked[0].id == "it"
+    assert ranked[0].score > ranked[1].score
+
+
+@pytest.mark.usefixtures("small_budget")
+def test_a_list_that_left_out_rows_as_good_says_so() -> None:
+    index = crowded(Row("it", {"name": "Quillon Tarvex"}))
+    asked = [
+        Row("many", {"name": "Tarvex"}),
+        Row("one", {"name": "Tarvex Quillon"}),
+        Row("none", {"name": "Vandrethimo"}),
+    ]
+    cut = {name: ranked.cut for name, ranked in index.candidates_many(asked)}
+    assert cut == {"many": True, "one": False, "none": False}
+
+
+def test_a_list_with_room_for_every_good_row_is_not_cut() -> None:
+    index = Index.build(Row(f"n{i}", {"name": "Tarvex"}) for i in range(5))
+    query = Row("query", {"name": "Tarvex"})
+    assert not index.candidates(query, limit=5).cut
+    assert index.candidates(query, limit=4).cut
+
+
+@pytest.mark.usefixtures("small_budget")
+def test_a_word_in_every_row_still_scores() -> None:
+    ranked = crowded(everywhere="Limited").candidates(Row("query", {"name": "Limited"}))
+    assert len(ranked) == 20
+    assert ranked[-1].score > 0
+    assert ranked.cut
+
+
+@pytest.mark.usefixtures("small_budget")
+def test_reading_that_has_to_stop_early_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    index = crowded()
+    query = Row("query", {"name": "Tarvex; Quillon", "town": "Ostrel"})
+    assert not index.candidates(query, limit=1000).cut
+    monkeypatch.setattr(index_module, "_PASSES", 0)
+    assert index.candidates(query, limit=1000).cut
+
+
+def test_no_good_row_is_missing_from_a_list_that_is_not_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Compared with reading everything, for lists of nothing but common words."""
+    rng = random.Random(17)
+    words = [invented_word(rng) for _ in range(12)]
+    places = [invented_word(rng) for _ in range(5)]
+    listed = [
+        Row(
+            f"r{number}",
+            {
+                "name": " ".join(rng.sample(words, rng.randint(1, 3))),
+                "town": rng.choice(["", *places]),
+            },
+        )
+        for number in range(1500)
+    ]
+    index = Index.build(listed)
+    queries = rng.sample(listed, 200)
+    everything = dict(index.candidates_many(queries, limit=len(listed)))
+    monkeypatch.setattr(index_module, "_BUDGET", 40)
+    monkeypatch.setattr(index_module, "_CACHE", 5)
+    whole = 0
+    for asked, ranked in index.candidates_many(queries):
+        full = everything[asked]
+        assert ranked[0].score == pytest.approx(full[0].score, abs=1e-3)
+        if not ranked.cut:
+            whole += 1
+            good = {c.id for c in full if c.score > 0.61 * full[0].score}
+            assert good <= {c.id for c in ranked}
+    assert whole > 50
+
+
 def test_building_does_not_hold_the_text_of_the_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

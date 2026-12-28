@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -122,6 +123,41 @@ def _dated(year: int, month: int, day: int) -> Birth:
     return Birth(year, year, month, day)
 
 
-def clean_identifier(text: str) -> str:
+# Many unrelated Russian companies share a KPP: it says where a company pays tax. Only its
+# label, or its place after a ten-digit INN, tells it from a passport number.
+TAX_OFFICE_LABEL = re.compile(r"\b(?:KPP|PPC|КПП)\b", re.IGNORECASE)
+_TAX_OFFICE = re.compile(
+    rf"({TAX_OFFICE_LABEL.pattern}\W*|\b\d{{10}}\s*/\s*)\d{{9}}\b", re.IGNORECASE
+)
+# Signs that a field describes its number, or may hold more than one.
+_DESCRIBED = re.compile(
+    r"[^\W\d_]{4,}|[:;,/()\n]|\b(?:INN|TIN|no)\b|\d{5,}\s+\S*\d{5,}", re.IGNORECASE
+)
+_CODE_RUN = re.compile(
+    r"(?:\b(?!INN|TIN)([A-Z]{1,3}) )?([^\W_]*\d[^\W_]*(?:-[^\W_]+)*)"
+)
+# Russian series are typed with whichever letters are at hand.
+_LOOKALIKES = str.maketrans("АВЕКМНОРСТУХ", "ABEKMHOPCTYX")
+
+
+def identifier_codes(text: str) -> tuple[str, ...]:
+    """The numbers in a field as they are compared; empty when it holds none long enough.
+
+    Lists write "passport no. D00000898" or two numbers in one field, and each must be
+    found by itself. A series set apart from its number is given both ways.
+    """
+    text = _TAX_OFFICE.sub(r"\1 ", text)
+    parts = []
+    if _DESCRIBED.search(text):
+        for series, run in _CODE_RUN.findall(text):
+            parts += [run, series + run]
+    codes = [_clean_identifier(part) for part in (*parts, text)]
+    return tuple(dict.fromkeys(code for code in codes if len(code) >= 5))
+
+
+def _clean_identifier(text: str) -> str:
     """Letters and digits only, so spacing and punctuation never hide an equal number."""
-    return "".join(char for char in text.upper() if char.isalnum()).removeprefix("IMO")
+    text = unicodedata.normalize("NFKC", text).upper().translate(_LOOKALIKES)
+    return "".join(
+        str(unicodedata.decimal(char, char)) for char in text if char.isalnum()
+    ).removeprefix("IMO")

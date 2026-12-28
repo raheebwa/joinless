@@ -9,7 +9,9 @@ Three choices keep it on an ordinary computer:
 - Building spills to 64 partitions by hash, and each is sorted alone, so memory holds one
   partition and never the list. The finished arrays are memory-mapped.
 - A query reads its rarest terms first and stops at a budget of postings. The common terms it
-  did not read still count: they are looked up for the leading candidates only.
+  did not read still count: they are looked up for the leading candidates.
+- Two common words together can be rare. When the terms left unread could make a row about as
+  good as the best one found, they are read too, by adding up scores over the whole list.
 - Typos are handled on the vocabulary rather than on the rows. A token rare enough to be a
   misspelling is widened to the tokens that meet it once one character is dropped from each.
 """
@@ -39,12 +41,16 @@ _PARTITION_BITS = 6
 _SPILL = 1 << 21  # postings held in memory before they are partitioned
 _CACHE = 1 << 18  # distinct strings whose analysis is remembered
 
-_BUDGET = 10_000  # postings read per query
-_BATCH = 16  # queries scored together; more would overflow the processor's cache
+_BUDGET = 10_000  # postings read per query, unless common terms alone could decide it
+_PASSES = 4  # then, at most this many postings per row of the list
+_GOOD = 0.6  # a row scoring this share of the best one is never left out silently
+_BATCH = 16  # queries scored together: the packing below takes 32, the cache 16
 _SHORTLIST = 100  # candidates whose common terms are looked up, at least
 
-_SCORE_BITS = 20  # one posting's score, as an integer
-_SCORE_UNIT = 1 << 12
+# Scores are added up as whole units, so rows that match equally tie exactly whichever way
+# their scores were put together.
+_SCORE_BITS = 26
+_SCORE_UNIT = 1 << 24
 _ROW_MASK = np.int64(0xFFFFFFFF)
 
 _FIELD_LENGTH = 0.1  # a word of a short field says more than one of a long description
@@ -111,6 +117,12 @@ class Candidate:
 
     id: str
     score: float
+
+
+class Candidates(list[Candidate]):
+    """Best first. ``cut`` says that rows about as good as the best may have been left out."""
+
+    cut = False
 
 
 def _fold(text: str) -> str:
@@ -257,10 +269,47 @@ def _sizes(counts: _Ints) -> NDArray[np.intp]:
     return counts.astype(np.intp, copy=False)
 
 
+def _units(value: _Floats | float, codes: NDArray[Any]) -> _Floats:
+    """What holding a term adds: never nothing, even for a word that is in every row."""
+    worth = np.rint(value * _DECODE.take(codes).astype(np.float64))
+    return np.clip(worth, 1, (1 << _SCORE_BITS) - 1)
+
+
 def _ranges(starts: _Ints, counts: _Ints) -> _Ints:
     """``starts[0] .. starts[0]+counts[0]``, then the next range, as one array."""
     ends = np.cumsum(counts)
     return np.repeat(starts - ends + counts, _sizes(counts)) + np.arange(counts.sum())
+
+
+def _still_to_come(most: _Floats) -> _Floats:
+    """What each term and all after it could add; last, the nothing after the last."""
+    return np.append(np.cumsum(most[::-1])[::-1], 0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class _Unread:
+    """Postings one query has not read, by term and rarest first.
+
+    ``values`` is what a term is worth, ``most`` the most it adds to any row holding it.
+    """
+
+    starts: _Ints
+    ends: _Ints
+    values: _Floats
+    most: _Floats
+
+    def terms(self) -> Iterable[tuple[int, int, float]]:
+        return zip(
+            self.starts.tolist(),
+            self.ends.tolist(),
+            self.values.tolist(),
+            strict=True,
+        )
+
+    def part(self, which: slice) -> _Unread:
+        return _Unread(
+            self.starts[which], self.ends[which], self.values[which], self.most[which]
+        )
 
 
 class _Builder:
@@ -414,6 +463,7 @@ class Index:
         self._id_starts: _Ints = arrays["id_starts"]
         self._analyser = _Analyser()
         self._known_weights: dict[str, float] = {}
+        self._known_lowest: dict[int, int] = {}
 
     @classmethod
     def build(cls, rows: Iterable[Row], *, directory: Path | None = None) -> Index:
@@ -469,13 +519,13 @@ class Index:
             known = self._known_weights[token] = float(self._rarity(rows)[0])
         return known
 
-    def candidates(self, row: Row, limit: int = 20) -> list[Candidate]:
+    def candidates(self, row: Row, limit: int = 20) -> Candidates:
         """The rows most like ``row``, best first."""
         return next(self.candidates_many([row], limit))[1]
 
     def candidates_many(
         self, rows: Iterable[Row], limit: int = 20
-    ) -> Iterator[tuple[str, list[Candidate]]]:
+    ) -> Iterator[tuple[str, Candidates]]:
         """:meth:`candidates` for many rows, in their order, read as answers are taken."""
         if limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit}")
@@ -515,8 +565,8 @@ class Index:
             weights[word] * _TYPO,
         )
 
-    def _answer(self, batch: Sequence[Row], limit: int) -> list[list[Candidate]]:
-        slot, place, held, value, best = self._query_terms(batch)
+    def _answer(self, batch: Sequence[Row], limit: int) -> list[Candidates]:
+        slot, place, held, value = self._query_terms(batch)
 
         # Rarest first within each row, reading until its budget of postings is spent.
         order = np.lexsort((held, slot))
@@ -531,29 +581,103 @@ class Index:
         rows_from = np.searchsorted(slots, np.arange(len(batch) + 1))
         keep = max(_SHORTLIST, 4 * limit)
         for number in range(len(batch)):
+            first, last = terms_from[number], terms_from[number + 1]
+            unread = np.flatnonzero(read[first:last] < held[first:last]) + first
             found = slice(rows_from[number], rows_from[number + 1])
-            near, score = rows[found], scores[found]
-            if near.size > keep:
-                kept = np.sort(np.argpartition(-score, keep)[:keep])
-                near, score = near[kept], score[kept]
-            for term in range(terms_from[number], terms_from[number + 1]):
-                if read[term] < held[term]:
-                    self._add_unread(near, score, place[term], read[term], value[term])
-            ranked = np.lexsort((near, -score))[:limit]
-            answers.append(
-                [
-                    Candidate(_text(self._ids, self._id_starts, int(near[i])), float(s))
-                    for i, s in zip(ranked, score[ranked] / best[number], strict=True)
-                ]
+            near, score, missed = self._complete(
+                rows[found],
+                scores[found],
+                _Unread(
+                    self._starts[place[unread]] + read[unread],
+                    self._starts[place[unread] + 1],
+                    value[unread],
+                    _units(value[unread], self._lowest_codes(place[unread])),
+                ),
+                keep,
             )
+            answers.append(self._ranked(near, score, missed, limit))
         return answers
 
-    def _query_terms(
-        self, batch: Sequence[Row]
-    ) -> tuple[_Ints, _Ints, _Ints, _Floats, _Floats]:
+    def _ranked(
+        self, rows: _Ints, score: _Floats, missed: float, limit: int
+    ) -> Candidates:
+        """The best rows; ``missed`` is the most that a row not among them could score."""
+        order = np.lexsort((rows, -score))
+        best = order[:limit]
+        share = score / _SCORE_UNIT
+        answer = Candidates(
+            Candidate(_text(self._ids, self._id_starts, int(rows[i])), float(share[i]))
+            for i in best
+        )
+        if order.size > limit:
+            missed = max(missed, float(score[order[limit]]))
+        answer.cut = bool(best.size) and missed >= _GOOD * float(score[best[0]])
+        return answer
+
+    def _lowest_codes(self, places: _Ints) -> _Ints:
+        """The code of the heaviest weight each term has in any row that holds it."""
+        lowest = []
+        for place in places.tolist():
+            known = self._known_lowest.get(place)
+            if known is None:
+                if len(self._known_lowest) >= _CACHE:
+                    self._known_lowest.clear()
+                codes = self._codes[self._starts[place] : self._starts[place + 1]]
+                known = self._known_lowest[place] = int(codes.min())
+            lowest.append(known)
+        return np.array(lowest, dtype=np.int64)
+
+    def _complete(
+        self, rows: _Ints, score: _Floats, unread: _Unread, keep: int
+    ) -> tuple[_Ints, _Floats, float]:
+        """The rows that could be good, in full, and the most any row left out could score."""
+        near, full = self._credit(rows, score, unread, keep)
+        good = _GOOD * full.max(initial=0)
+        rest = _still_to_come(unread.most)
+        if rest[0] < good or not near.size:
+            return near, full, 0.0
+
+        # Unread terms alone could make a good row, so read on, rarest first, for as long
+        # as that holds. Memory is one number per row of the list.
+        affordable = np.cumsum(unread.ends - unread.starts) <= _PASSES * self._size
+        depth = int(np.count_nonzero((rest[:-1] >= good) & affordable))
+        total = np.zeros(self._size)
+        total[rows] = score
+        for start, end, value in unread.part(slice(depth)).terms():
+            span = slice(start, end)
+            total[self._rows[span]] += _units(value, self._codes[span])
+        met = np.flatnonzero(total > 0).astype(np.int64)
+        near, full = self._credit(
+            met, total[met], unread.part(slice(depth, None)), keep
+        )
+        return near, full, float(rest[depth])
+
+    def _credit(
+        self, rows: _Ints, score: _Floats, unread: _Unread, keep: int
+    ) -> tuple[_Ints, _Floats]:
+        """Add what the unread terms are worth to the leaders, then to all that could be good."""
+        order = np.arange(rows.size)
+        if rows.size > keep:
+            order = np.argpartition(-score, keep)
+        top, others = np.sort(order[:keep]), order[keep:]
+        leaders, lead = rows[top], score[top]
+        for start, end, value in unread.terms():
+            self._add_unread(leaders, lead, start, end, value)
+
+        good = _GOOD * lead.max(initial=0)
+        rest = _still_to_come(unread.most)
+        others = np.sort(others[score[others] + rest[0] >= good])
+        rows, score = rows[others], score[others]
+        for (start, end, value), left in zip(unread.terms(), rest[1:], strict=True):
+            self._add_unread(rows, score, start, end, value)
+            able = score + left >= good
+            rows, score = rows[able], score[able]
+        return np.concatenate((leaders, rows)), np.concatenate((lead, score))
+
+    def _query_terms(self, batch: Sequence[Row]) -> tuple[_Ints, _Ints, _Ints, _Floats]:
         """Every indexed term each row asks for: whose, where, how common, worth what.
 
-        Last comes what each row would score against its own copy.
+        Worth is a share of what the row would score against its own copy.
         """
         hashes: list[int] = []
         weights: list[float] = []
@@ -603,7 +727,8 @@ class Index:
             repeated = (np.diff(slot[order]) != 0) | (np.diff(place[order]) != 0)
             order = order[_firsts(repeated)]
         value = weight[order] * self._rarity(held[order]) ** 2
-        return slot[order], place[order], held[order], value, best
+        value *= _SCORE_UNIT / best[slot[order]]
+        return slot[order], place[order], held[order], value
 
     def _partial_scores(
         self, slot: _Ints, place: _Ints, read: _Ints, value: _Floats
@@ -616,27 +741,24 @@ class Index:
         at = _ranges(self._starts[place], read)
         if not at.size:
             return np.empty(0, np.int64), np.empty(0, np.int64), np.empty(0)
-        score = (
-            np.repeat(value, _sizes(read)) * _DECODE.take(self._codes[at]) * _SCORE_UNIT
-        )
+        score = _units(np.repeat(value, _sizes(read)), self._codes[at])
         packed = np.repeat(slot.astype(np.int64), _sizes(read)) << (32 + _SCORE_BITS)
         packed |= self._rows[at].astype(np.int64) << _SCORE_BITS
-        packed |= np.minimum(score, (1 << _SCORE_BITS) - 1).astype(np.int64)
+        packed |= score.astype(np.int64)
         packed.sort()
         pair = packed >> _SCORE_BITS
         firsts = _firsts(pair[1:] != pair[:-1])
         total = np.add.reduceat(packed & ((1 << _SCORE_BITS) - 1), firsts)
-        return pair[firsts] >> 32, pair[firsts] & _ROW_MASK, total / _SCORE_UNIT
+        return pair[firsts] >> 32, pair[firsts] & _ROW_MASK, total.astype(np.float64)
 
     def _add_unread(
-        self, rows: _Ints, score: _Floats, place: int, read: int, value: float
+        self, rows: _Ints, score: _Floats, start: int, end: int, value: float
     ) -> None:
-        """Credit the candidates that hold a term whose postings were not all read."""
-        start, end = self._starts[place] + read, self._starts[place + 1]
+        """Credit the rows that hold a term, found in the postings of it left unread."""
         holders = self._rows[start:end]
         at = np.minimum(
             np.searchsorted(holders, rows.astype(np.uint32)), len(holders) - 1
         )
         score += np.where(
-            holders[at] == rows, value * _DECODE[self._codes[start + at]], 0
+            holders[at] == rows, _units(value, self._codes[start + at]), 0
         )

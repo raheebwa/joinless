@@ -44,6 +44,11 @@ _ARABIC = {
     "ع": "a", "غ": "gh", "ف": "f", "ق": "k", "ك": "k", "ک": "k", "گ": "g", "ل": "l",
     "م": "m", "ن": "n", "ه": "h", "ة": "", "و": "u", "ي": "i", "ی": "i", "ى": "a",
     "ئ": "i", "ؤ": "u", "ء": "",
+    # Persian, Urdu, Pashto and Kurdish
+    "ھ": "h", "ہ": "h", "ە": "a", "ں": "n", "ڼ": "n", "ے": "i", "ې": "i", "ۍ": "i",
+    "ڈ": "d", "ډ": "d", "ٹ": "t", "ټ": "t", "ڑ": "r", "ړ": "r", "ځ": "z", "څ": "ts",
+    "ږ": "zh", "ښ": "sh", "ګ": "g", "ڤ": "v", "ۆ": "u", "ۏ": "v", "ۇ": "u", "ێ": "i",
+    "ڕ": "r", "ڵ": "l",
 }  # fmt: skip
 _LETTERS = str.maketrans(
     {
@@ -55,6 +60,10 @@ _LETTERS = str.maketrans(
         "đ": "d",
         "æ": "ae",
         "œ": "oe",
+        "ħ": "h",
+        "ŧ": "t",
+        "ŋ": "n",
+        "ĸ": "k",
     }
     | {"ð": "d", "þ": "th", "ə": "a", "š": "sh", "ş": "sh", "č": "ch", "ž": "zh"}
 )
@@ -170,6 +179,29 @@ def tokens(name: str, kind: Kind) -> tuple[Token, ...]:
     if kind is Kind.PERSON and len(kept) < 2:
         kept = [token for token in known if token.word not in words.ARTICLES]
     return tuple(kept or known)
+
+
+def letters_of(name: str) -> list[str]:
+    """The words of a name in lower-case Latin letters where its script allows it."""
+    return [
+        part
+        for word in _WORD.findall(_cleaned(name))
+        for part in _WORD.findall(_latin(word))
+    ]
+
+
+def unread_scripts(name: str) -> list[str]:
+    """The scripts of the letters that have no Latin reading here."""
+    letters = "".join(letters_of(name)).translate(_ARABIC_LETTERS).lower()
+    found = [
+        unicodedata.name(char, "UNKNOWN").split()[0]
+        for char in letters
+        if char.isalpha() and not "a" <= char <= "z"
+    ]
+    return [
+        "Chinese" if script == "CJK" else script.title()
+        for script in dict.fromkeys(found)
+    ]
 
 
 def _cleaned(text: str) -> str:

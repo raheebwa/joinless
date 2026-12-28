@@ -7,6 +7,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
@@ -247,7 +248,37 @@ def test_screen_answers_with_the_listed_parties_it_may_be_and_why(ask: Ask) -> N
 
 
 def test_screen_finds_nobody_for_an_unlisted_name(ask: Ask) -> None:
-    assert ask("POST", "/screen", {"name": "Wexley Plumbottom"}) == (200, {"hits": []})
+    status, answer = ask("POST", "/screen", {"name": "Wexley Plumbottom"})
+
+    assert (status, answer) == (200, {"hits": [], "not_compared": []})
+
+
+def test_screen_says_which_part_of_the_party_it_could_not_compare(ask: Ask) -> None:
+    status, answer = ask(
+        "POST", "/screen", {"name": "Βέξλι", "countries": ["Zorvania"]}
+    )
+
+    assert (status, answer["hits"]) == (200, [])
+    assert [line.split()[0] for line in answer["not_compared"]] == ["Greek", "country"]
+
+
+def test_a_list_without_the_column_the_model_reads_is_refused_at_the_start() -> None:
+    misnamed = [Row("b1", {"name": "Quillon case"}), Row("b2", {"name": "Oven"})]
+
+    with pytest.raises(ValueError, match="list to match against has no column 'title'"):
+        Service(engine(), misnamed)
+
+
+def test_a_column_only_some_rows_have_is_not_missing(ask: Ask) -> None:
+    left = [{"id": "1", "name": None}, {"id": "2", "name": "Marrowick built in oven"}]
+    right = [{"id": "x"}, {"id": "y", "title": "Marrowick built in oven"}]
+
+    status, answer = ask("POST", "/link", {"left": left, "right": right})
+
+    assert status == 200
+    assert [(link["left"], link["right"]) for link in answer["links"]] == [("2", "y")]
+    assert ask("POST", "/match", {"id": "q", "name": None}) == (200, {"links": []})
+    assert ask("POST", "/link", {"left": [], "right": right}) == (200, {"links": []})
 
 
 def test_an_empty_list_is_refused_because_it_would_match_nothing_silently() -> None:
@@ -279,8 +310,20 @@ def test_an_empty_list_is_refused_because_it_would_match_nothing_silently() -> N
         ),
         ("/match", {"name": "a"}, "the row has no 'id'"),
         ("/match", "a", "the row is not an object"),
+        ("/match", {"id": "1", "title": "a"}, "the row has no column 'name'"),
+        (
+            "/link",
+            {"left": [{"id": 1, "title": "a"}], "right": [{"id": 1, "title": "a"}]},
+            "the left list has no column 'name'",
+        ),
+        (
+            "/link",
+            {"left": [{"id": 1, "name": "a"}], "right": [{"id": 1, "name": "a"}]},
+            "the right list has no column 'title'",
+        ),
         ("/screen", {"birth": "1963"}, "'name' is missing"),
         ("/screen", {"name": " "}, "'name' is empty"),
+        ("/screen", {"name": "???"}, "letters"),
         ("/screen", {"name": "a", "dob": "1963"}, "unknown field 'dob'"),
         ("/screen", {"name": ["a"]}, "'name' must be text"),
         ("/screen", {"name": "a", "countries": "RU"}, "'countries' must be a list"),
@@ -379,24 +422,105 @@ def test_work_beyond_the_limit_is_told_to_come_back(
         assert ask("POST", "/screen", {"name": "a"})[0] == 200
 
 
-def test_connections_beyond_the_limit_wait_their_turn(
+def connected(server: Server) -> socket.socket:
+    return socket.create_connection(("127.0.0.1", server.server_port), timeout=20)
+
+
+def test_idle_connections_shut_nobody_out() -> None:
+    server = Server(("127.0.0.1", 0), Service(listed=LISTED), token="sesame")
+    with running(server) as ask:
+        idle = [connected(server) for _ in range(server_module.CONNECTIONS + 5)]
+
+        assert ask("GET", "/health")[0] == 200
+        right = {"Authorization": "Bearer sesame"}
+        assert ask("POST", "/screen", {"name": "a"}, **right)[0] == 200
+        assert idle[0].recv(1) == b""  # the oldest made room
+        for connection in idle:
+            connection.close()
+
+
+def half_sent(server: Server, token: str) -> socket.socket:
+    connection = connected(server)
+    connection.sendall(
+        b"POST /screen HTTP/1.1\r\nHost: localhost\r\nContent-Length: 14\r\n"
+        + f"Authorization: Bearer {token}\r\n\r\n".encode()
+        + b'{"name":'
+    )
+    return connection
+
+
+def test_only_requests_that_may_be_answered_count_towards_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(server_module, "CONNECTIONS", 1)
-    server = Server(("127.0.0.1", 0), Service(listed=LISTED))
+    monkeypatch.setattr(server_module, "CONNECTIONS", 2)
+    server = Server(("127.0.0.1", 0), Service(listed=LISTED), token="sesame")
+    right = {"Authorization": "Bearer sesame"}
     with running(server) as ask:
-        idle = socket.create_connection(("127.0.0.1", server.server_port))
-        answers: list[int] = []
-        waiting = threading.Thread(
-            target=lambda: answers.append(ask("GET", "/health")[0])
-        )
-        waiting.start()
-        waiting.join(0.3)
-        assert answers == []
+        wrong = [half_sent(server, "wrong") for _ in range(4)]
+        assert ask("POST", "/screen", {"name": "a"}, **right)[0] == 200
 
-        idle.close()
-        waiting.join(20)
-        assert answers == [200]
+        kept = [half_sent(server, "sesame") for _ in range(2)]
+        while len(server.admitted) < 2:
+            time.sleep(0.01)
+        status, answer = ask("POST", "/screen", {"name": "a"}, **right)
+        assert (status, answer["error"]) == (503, "busy: try again later")
+        assert ask("GET", "/health")[0] == 200
+
+        for connection in kept:  # a newcomer never displaces them
+            connection.sendall(b' "ab"}')
+            assert connection.recv(15) == b"HTTP/1.1 200 OK"
+        for connection in (*wrong, *kept):
+            connection.close()
+
+
+def trickled(connection: socket.socket) -> bytes:
+    """Send a byte at a time, each well within any pause, until the server has enough."""
+    connection.settimeout(0.02)
+    for _ in range(500):
+        try:
+            return connection.recv(65536)
+        except TimeoutError:
+            connection.sendall(b" ")
+    raise AssertionError("the server never lost patience")
+
+
+def test_a_request_that_trickles_in_is_cut_off_at_a_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server_module, "DEADLINE", 0.3)
+    server = Server(("127.0.0.1", 0), Service(listed=LISTED))
+    request = b"POST /screen HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9999\r\n"
+    with running(server):
+        with connected(server) as connection:
+            connection.sendall(request + b"\r\n{")
+            assert trickled(connection).startswith(b"HTTP/1.1 408")
+        with connected(server) as connection:
+            connection.sendall(request + b"X-Slow:")
+            assert trickled(connection) == b""
+
+
+def test_a_client_that_never_pauses_is_cut_off_at_the_deadline_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server_module, "DEADLINE", 0.0)
+    server = Server(("127.0.0.1", 0), Service(listed=LISTED))
+    with running(server):
+        assert raw(server.server_port, b"") == b""
+
+
+def test_an_answer_may_take_longer_than_the_deadline_for_asking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server_module, "DEADLINE", 0.2)
+    service = Service(listed=LISTED)
+
+    def slow(document: object) -> object:
+        time.sleep(0.4)
+        return document
+
+    service.endpoints["/slow"] = slow
+    with running(Server(("127.0.0.1", 0), service)) as ask:
+        assert ask("POST", "/slow", "a") == (200, "a")
 
 
 # --- who may ask --------------------------------------------------------------

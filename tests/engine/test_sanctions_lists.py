@@ -22,7 +22,7 @@ from joinless.engine.sanctions import (
     read_un,
 )
 from joinless.engine.sanctions.countries import country_code, country_name
-from joinless.engine.sanctions.parties import parse_birth
+from joinless.engine.sanctions.parties import identifier_codes, parse_birth
 
 OFAC = """<?xml version="1.0"?>
 <sdnList xmlns="https://example.test/XML">
@@ -147,13 +147,10 @@ def test_ofac_csv_recovers_births_and_numbers_from_the_remarks(tmp_path: Path) -
     ]
     assert person.births == (Birth(1948, 1948, 12, 10), Birth(1950, 1950))
     assert person.countries == ("RU", "BY")
-    assert person.identifiers == ("AB1234567",)
+    assert "AB1234567" in person.identifiers
     assert (company.kind, company.countries) == (Kind.ORGANISATION, ("CY",))
-    assert (ship.kind, ship.countries, ship.identifiers) == (
-        Kind.VESSEL,
-        ("PA",),
-        ("1234567",),
-    )
+    assert (ship.kind, ship.countries) == (Kind.VESSEL, ("PA",))
+    assert "1234567" in ship.identifiers
     assert aircraft.kind is Kind.UNKNOWN
 
 
@@ -207,12 +204,16 @@ def test_the_un_list_gives_people_and_entities(tmp_path: Path) -> None:
     assert entity.names[1] == ListedName("Veltro Metals")
 
 
-def test_the_eu_list_leaves_out_numbers_that_name_a_tax_office(tmp_path: Path) -> None:
+def test_the_eu_list_gives_every_fact(tmp_path: Path) -> None:
     path = write(
         tmp_path,
         "eu.xml",
         """<export xmlns="http://example.test/export">
   <notice/>
+  <sanctionEntity euReferenceNumber="EU.1.2"><nameAlias wholeName="Veltro Zinc"/>
+    <identification number="770401001"><remark>KPP</remark></identification>
+    <identification number="7704734000"><remark>INN, see KPP</remark></identification>
+  </sanctionEntity>
   <sanctionEntity euReferenceNumber="EU.1.1" unitedNationId="ZZi.001">
     <subjectType code="person"/>
     <nameAlias wholeName="Orvel Tanzimov"/>
@@ -225,7 +226,9 @@ def test_the_eu_list_leaves_out_numbers_that_name_a_tax_office(tmp_path: Path) -
   </sanctionEntity>
 </export>""",
     )
-    (party,) = read_eu(path)
+    company, party = read_eu(path)
+    assert company.kind is Kind.UNKNOWN
+    assert company.identifiers == ("7704734000",)
     assert party == ListedParty(
         source="EU",
         id="EU.1.1",
@@ -233,7 +236,7 @@ def test_the_eu_list_leaves_out_numbers_that_name_a_tax_office(tmp_path: Path) -
         names=(ListedName("Orvel Tanzimov"), ListedName("Baker", weak=True)),
         births=(Birth(1973, 1973, 8, 20), Birth(1969, 1971)),
         countries=("RU", "BY"),
-        identifiers=("111122223333",),
+        identifiers=("111122223333", "770401001"),
         un_reference="ZZi.001",
     )
 
@@ -279,7 +282,7 @@ def test_the_uk_list_puts_the_primary_name_first(tmp_path: Path) -> None:
     assert person.births == (Birth(1963, 1963), Birth(1948, 1948, 12, 10))
     assert (person.countries, person.identifiers) == (("RU", "IR"), ("AB1234567",))
     assert person.un_reference == "ZZi.001"
-    assert company.identifiers == ("190950894", "7704734000", "112233")
+    assert set(company.identifiers) >= {"190950894", "7704734000", "112233"}
     assert (ship.kind, ship.countries, ship.identifiers) == (
         Kind.VESSEL,
         ("PA",),
@@ -345,3 +348,59 @@ def test_one_country_has_one_code_however_it_is_written(text: str) -> None:
 
 def test_an_unknown_country_has_no_code() -> None:
     assert country_code("Atlantis") == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("AB 123-4567", ("AB1234567",)),
+        ("12345-6789012-3", ("1234567890123",)),
+        ("123401567", ("123401567",)),  # a passport may be shaped like a tax office
+        ("Nowhere diplomatic passport no. D00000898", ("D00000898",)),
+        ("travel document (\u201cFoo\u201d) A 0139243", ("0139243", "A0139243")),
+        ("INN: 9731115927", ("9731115927",)),
+        ("TIN 9731115927", ("9731115927",)),
+        ("OGRN 1027700035769\nINN 7708004767", ("1027700035769", "7708004767")),
+        ("INN 4706036197; KPP: 470601001", ("4706036197",)),
+        ("7704734000/ 770301001", ("7704734000",)),
+        ("PPC \u2013 784101001", ()),
+        ("\u041a\u041f\u041f 784101001", ()),
+        (
+            "0308791  1099181  1505678",
+            ("0308791", "1099181", "1505678", "030879110991811505678"),
+        ),
+        ("C668668(E)", ("C668668", "C668668E")),
+        ("ABCDKPPY", ("ABCDKPPY",)),
+        ("\u0410\u0412 1234567", ("AB1234567",)),
+        ("\u0661\u0662\u0663\u0664\u0665\u0666", ("123456",)),
+        ("IMO 1234567", ("1234567",)),
+        ("12", ()),
+        ("N/A", ()),
+    ],
+)
+def test_a_number_is_found_however_the_list_words_it(
+    text: str, codes: tuple[str, ...]
+) -> None:
+    found = identifier_codes(text)
+    whole = "".join(char for char in text.upper() if char.isalnum())
+    assert set(codes) <= set(found)
+    assert set(found) - set(codes) <= {whole, *("INN4706036197KPP",)}
+
+
+def test_a_field_is_also_kept_whole() -> None:
+    assert identifier_codes("QUIL188401") == ("QUIL188401",)
+    assert "QUIL188401" in identifier_codes("QUIL 188401")
+
+
+def test_an_entry_that_does_not_say_what_it_is_is_still_listed(tmp_path: Path) -> None:
+    ofac = (
+        "<sdnList><sdnEntry><uid>7</uid><lastName>Zelqa</lastName></sdnEntry></sdnList>"
+    )
+    (party,) = read_ofac(write(tmp_path, "sdn.xml", ofac))
+    assert (party.id, party.kind) == ("7", Kind.UNKNOWN)
+    uk = (
+        "<Designations><Designation><Names><Name><Name6>Zelqa</Name6></Name></Names>"
+        "</Designation></Designations>"
+    )
+    (party,) = read_uk(write(tmp_path, "uk.xml", uk))
+    assert party.kind is Kind.UNKNOWN

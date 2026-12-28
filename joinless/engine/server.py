@@ -11,31 +11,46 @@ request carried: a URL, a header or an error message can each hold a record.
 from __future__ import annotations
 
 import hmac
+import io
 import json
+import socket
 import sys
+import time
 import traceback
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from typing import Any
 
+from joinless.engine.compare import Role, Schema
 from joinless.engine.files import BadRow, cells_of, parse_json, row_of
 from joinless.engine.index import Index
 from joinless.engine.pipeline import Engine
-from joinless.engine.sanctions import Hit, Kind, ListedParty, Party, Screener
+from joinless.engine.sanctions import (
+    Hit,
+    Kind,
+    ListedParty,
+    Party,
+    Screener,
+    Unscreenable,
+    unread,
+)
 from joinless.engine.second import Reader
 from joinless.engine.types import Link, Row
 
 LOCAL = "127.0.0.1"
 
 MAX_BODY = 16 * 1024 * 1024
-CONNECTIONS = 32  # open at once; more wait to be accepted
+CONNECTIONS = 32  # requests admitted at once, and connections yet to show they may be
+DEADLINE = 60.0  # seconds a client has to send its whole request
 WORKERS = 4  # requests computed at once; more would only take turns on Python's lock
 PATIENCE = 10.0  # seconds a request waits for a worker before it is told to come back
+BUSY = "busy: try again later"
 
 _CANDIDATES = 20  # as many as ``Engine.link`` compares
 _BACKGROUND = 1000  # listed rows that show how common a word is; read on every request
@@ -72,6 +87,10 @@ def _linking(engine: Engine, reader: Reader | None) -> Endpoint:
     def link(document: Any) -> Any:
         _check_fields(document, required=sides)
         lists = [_rows(document[side], side) for side in sides]
+        for side, rows in zip(sides, lists, strict=True):
+            if rows:
+                found = {name for row in rows for name in row.fields}
+                _check_titles(engine.schema, side, found, f"the {side} list")
         links = engine.link(*lists, reader=reader)
         return {"links": [asdict(found) for found in links]}
 
@@ -81,6 +100,8 @@ def _linking(engine: Engine, reader: Reader | None) -> Endpoint:
 def _matching(engine: Engine, stock: list[Row], reader: Reader | None) -> Endpoint:
     if not stock:
         raise ValueError("the list to match against holds no rows")
+    found = {name for row in stock for name in row.fields}
+    _check_titles(engine.schema, "right", found, "the list to match against")
     index = Index.build(stock)
     by_id = {row.id: row for row in stock}
     unsure_from = engine.policy_for(reader).unsure_from
@@ -88,6 +109,7 @@ def _matching(engine: Engine, stock: list[Row], reader: Reader | None) -> Endpoi
 
     def match(document: Any) -> Any:
         row = row_of(cells_of(document))
+        _check_titles(engine.schema, "left", document, "the row")
         near = [by_id[found.id] for found in index.candidates(row, _CANDIDATES)]
         if engine.schema.one_list:  # where the same identifier is the same record
             near = [other for other in near if other.id != row.id]
@@ -100,13 +122,30 @@ def _matching(engine: Engine, stock: list[Row], reader: Reader | None) -> Endpoi
     return match
 
 
+def _check_titles(schema: Schema, side: str, found: Iterable[str], what: str) -> None:
+    """Refuse what lacks a title column: it would match nothing, and nobody would know."""
+    titles = {getattr(f, side) for f in schema.paired if f.role is Role.TITLE}
+    if missing := titles.difference(found):
+        raise BadRow(
+            f"{what} has no column {min(missing)!r}, which the model reads names from"
+        )
+
+
 def _probability(link: Link) -> float:
     return link.probability
 
 
 def _screening(screener: Screener) -> Endpoint:
     def screen(document: Any) -> Any:
-        return {"hits": [hit_as_json(hit) for hit in screener.screen(_party(document))]}
+        party = _party(document)
+        try:
+            hits = screener.screen(party)
+        except Unscreenable as error:
+            raise BadRow(str(error)) from error
+        return {
+            "hits": [hit_as_json(hit) for hit in hits],
+            "not_compared": unread(party),
+        }
 
     return screen
 
@@ -184,7 +223,12 @@ class Refused(Exception):
 
 
 class Server(ThreadingHTTPServer):
-    """Bounded in connections, in work and in what one request may send."""
+    """Bounded in connections, in work and in what one request may send.
+
+    A connection waits until its request shows that it may be answered. When too many wait,
+    the oldest is dropped, so connections that say nothing never keep anybody out. A request
+    that was admitted keeps its place, and past the limit the next is told to come back.
+    """
 
     request_queue_size = 64
 
@@ -195,7 +239,9 @@ class Server(ThreadingHTTPServer):
             raise ValueError(f"listening on anything but {LOCAL} needs a token")
         self.endpoints = service.endpoints
         self.token = token
-        self._connections = BoundedSemaphore(CONNECTIONS)
+        self.admitted: set[socket.socket] = set()
+        self._waiting: dict[socket.socket, None] = {}  # oldest first
+        self._places = Lock()
         self._workers = BoundedSemaphore(WORKERS)
         super().__init__(address, Handler)
 
@@ -206,14 +252,29 @@ class Server(ThreadingHTTPServer):
         self.server_name = str(host)
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        self._connections.acquire()
+        with self._places:
+            self._waiting[request] = None
+            if len(self._waiting) > CONNECTIONS:
+                oldest = next(iter(self._waiting))
+                del self._waiting[oldest]
+                with suppress(OSError):  # its client may have gone already
+                    oldest.shutdown(socket.SHUT_RDWR)
         super().process_request(request, client_address)
+
+    def admit(self, request: socket.socket) -> None:
+        with self._places:
+            if len(self.admitted) >= CONNECTIONS:
+                raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, BUSY)
+            self._waiting.pop(request, None)
+            self.admitted.add(request)
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._connections.release()
+            with self._places:
+                self._waiting.pop(request, None)
+                self.admitted.discard(request)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         """The base class prints the message, which may quote a record."""
@@ -221,7 +282,7 @@ class Server(ThreadingHTTPServer):
 
     def compute(self, endpoint: Endpoint, body: bytes) -> Any:
         if not self._workers.acquire(timeout=PATIENCE):
-            raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, "busy: try again later")
+            raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, BUSY)
         try:
             return endpoint(parse_json(body))
         except BadRow as error:
@@ -240,12 +301,38 @@ def _where(error: BaseException | None) -> str:
     return " at ".join([type(error).__name__, *places])
 
 
+class _Incoming(io.RawIOBase):
+    """What a client sends, until one deadline for all of it.
+
+    A socket's own timeout starts again at every byte.
+    """
+
+    def __init__(self, connection: socket.socket) -> None:
+        self._connection = connection
+        self._until = time.monotonic() + DEADLINE
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        left = self._until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        self._connection.settimeout(left)
+        return self._connection.recv_into(buffer)
+
+
 class Handler(BaseHTTPRequestHandler):
     """One request per connection."""
 
     server: Server
     protocol_version = "HTTP/1.1"
-    timeout = 30  # seconds without a byte from the client
+    timeout = 30  # seconds a client has to take the answer
+
+    def setup(self) -> None:
+        super().setup()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(_Incoming(self.connection))
 
     def do_GET(self) -> None:
         if self.path == "/health":
@@ -264,10 +351,17 @@ class Handler(BaseHTTPRequestHandler):
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                         f"the body may hold at most {MAX_BODY} bytes",
                     )
+                self.server.admit(self.connection)
             except Refused:
                 self._discard(size)
                 raise
-            body = self.rfile.read(size)
+            try:
+                body = self.rfile.read(size)
+            except TimeoutError as error:
+                raise Refused(
+                    HTTPStatus.REQUEST_TIMEOUT,
+                    f"the request took longer than {DEADLINE:.0f} seconds to arrive",
+                ) from error
             if len(body) < size:
                 raise Refused(HTTPStatus.BAD_REQUEST, "the body ended early")
             answer = self.server.compute(endpoint, body)
@@ -308,6 +402,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _answer(self, status: int, document: object) -> None:
         self._log(status)
+        self.connection.settimeout(self.timeout)
         body = json.dumps(document).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
