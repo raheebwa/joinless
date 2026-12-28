@@ -21,7 +21,8 @@ rows ──► Index ──► candidate pairs ──► Comparer ──► evid
 | `engine/decide.py` | probability to `match`, `unsure`, `no match` | standard library |
 | `engine/pipeline.py` | `Engine`: the one object callers use | the above |
 | `engine/server.py` | HTTP server a company runs itself | standard library |
-| `engine/sanctions.py` | name screening against public sanctions lists | standard library |
+| `engine/files.py` | reads lists and labelled pairs, writes links | standard library |
+| `engine/sanctions/` | name screening against public sanctions lists | `rapidfuzz` |
 
 `numpy` arrives with the extra `engine`; nothing in `import joinless` reaches it (ADR-0014).
 
