@@ -1464,6 +1464,7 @@ def _learn(args: argparse.Namespace, done: str, learn: Callable[..., Engine]) ->
         labels,
         precision=args.precision,
         one_to_one=args.one_to_one,
+        share=args.share,
         reader=open_reader(args.reader, question, _tell) if args.reader else None,
         question=question,
     )
@@ -1772,6 +1773,12 @@ def _add_learning_arguments(parser: argparse.ArgumentParser) -> None:
         type=float,
         help="Share of `match` answers that must be right, such as 0.98; what falls "
         "short is answered `unsure`. Default: the single threshold with the best F1.",
+    )
+    parser.add_argument(
+        "--share",
+        type=float,
+        help="Share of matches among the pairs that will be compared, such as 0.01. Give "
+        "it if the labelled pairs were picked and hold more. Default: as they do.",
     )
     several = parser.add_mutually_exclusive_group()
     several.add_argument(

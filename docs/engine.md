@@ -65,6 +65,12 @@ and `--many-to-many` settle it by hand. When each record gets one match, two can
 
 A pair may be listed twice, in either direction within one list, but not with two different labels.
 
+If the labelled pairs were picked, and hold more matches than your lists will, say how common a match
+is among the pairs that get compared: `--share 0.01` for one in a hundred. `link` compares each
+record with its 20 likeliest candidates, so if half your records have a partner, that is about 0.025.
+Otherwise the model expects matches everywhere and links too much. On WDC Products, whose training
+pairs are 43% matches and whose validation pairs are 11%, saying so raised F1 from 54 to 66.
+
 **Fit a finished model to other lists.** A model learned from thousands of pairs can be used on
 lists unlike the ones it learned from, once a few hundred of their pairs are labelled:
 

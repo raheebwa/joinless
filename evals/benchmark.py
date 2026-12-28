@@ -248,16 +248,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             if link.decision is Decision.UNSURE:
                 line["unsure"] = True
             out.write(json.dumps(line) + "\n")
-    _report(reader, args.wanted)
+    report(reader, args.wanted)
     decided = Counter(link.decision.value for link in links)
     print(f"{args.bench}: test answered {dict(decided)}", flush=True)
     if not args.no_validation:
         print(f"{args.bench}: {validate(protocol, learn)}", flush=True)
-        _report(reader, args.wanted)
+        report(reader, args.wanted)
     return 0
 
 
-def _report(reader: Cached, path: Path | None) -> None:
+def report(reader: Cached, path: Path | None) -> None:
     unread = {part: len(ids) for part, ids in reader.wanted.items()}
     print(f"wanted but not read: {unread or 'none'}", flush=True)
     if path:

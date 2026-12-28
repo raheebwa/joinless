@@ -20,6 +20,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -254,10 +255,16 @@ def build(name: str, past: Past, raw: Path, shown: Callable[[str, str], bool]) -
         for key in sorted(left.keys() - set(drawn))
         if left[key]["shared_id"] in holders and matches < FEWEST_MATCHES
     ]
-    more = filter(same, offered(rng.sample(spare, min(4 * FEWEST_MATCHES, len(spare)))))
-    added = [
-        pair for _, pair in zip(range(FEWEST_MATCHES - matches), more, strict=False)
-    ]
+    # With every candidate of theirs, or having no rival would give the match away.
+    added: list[tuple[str, str]] = []
+    more = offered(rng.sample(spare, min(4 * FEWEST_MATCHES, len(spare))))
+    for _, found in groupby(more, key=lambda pair: pair[0]):
+        if matches + sum(map(same, added)) >= FEWEST_MATCHES:
+            break
+        candidates = list(found)
+        if any(map(same, candidates)):
+            added += candidates
+    extra = {a for a, _ in added}
 
     wanted = {b for _, b in chosen + added}
     right = {row["id"]: row for row in _read(right_file) if row["id"] in wanted}
@@ -265,6 +272,7 @@ def build(name: str, past: Past, raw: Path, shown: Callable[[str, str], bool]) -
         {"pair_id": f"{a}#{b}", "left_id": a, "right_id": b}
         | {"left": left[a]["shown"], "right": right[b]["shown"]}
         | {"label": int(same((a, b)))}
+        | ({"added": True} if a in extra else {})
         for a, b in chosen + added
     ]
     kept = [
@@ -280,7 +288,7 @@ def build(name: str, past: Past, raw: Path, shown: Callable[[str, str], bool]) -
         "parts": parts,
         "lists": (len(left), len(index)),
         "as_they_fell": (len(chosen), matches),
-        "added": len(added),
+        "added": sum(map(same, added)),
         "indistinct": len(pairs) - len(kept),
         "apart": len(kept) - sum(map(len, parts.values())),
         "dates": [(d[0], d[-1]) for d in dates],

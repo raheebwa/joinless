@@ -119,6 +119,7 @@ class Engine:
         reads: int = 4,
         question: str = "",
         one_list: bool = False,
+        share: float | None = None,
         **options: Any,
     ) -> Self:
         """Learn from labelled pairs. ``options`` go to :func:`joinless.engine.fit.fit`.
@@ -147,6 +148,10 @@ class Engine:
 
         With ``one_list`` both sides of the pairs come from one list, whose records are to be
         linked with one another. A ``schema`` for one list says so itself.
+
+        ``share`` is the share of matches among the pairs that will be compared, 0.01 for one
+        in a hundred, where the labelled pairs were picked and hold more or fewer. Without it
+        they are taken to be like the lists.
         """
         from joinless.engine.fit import fit
 
@@ -173,7 +178,10 @@ class Engine:
             unaware[:, [names.index(name) for name in CONFIRMED]] = np.nan
             evidence = np.vstack([evidence, unaware])
             labels, groups = [*labels] * 2, groups * 2
-        model, held_out = fit(evidence, labels, names, groups=groups, **options)
+        worth = _worth(truth, share)
+        model, held_out = fit(
+            evidence, labels, names, groups=groups, worth=worth, **options
+        )
         views = [(held_out[once], known)]
         if confirmed:
             views.append((held_out[len(pairs) + once], np.zeros_like(known)))
@@ -194,6 +202,7 @@ class Engine:
             read_band=read_band,
             reads=reads,
             question=question,
+            worth=worth,
         )
 
     def tune(
@@ -207,6 +216,7 @@ class Engine:
         read_band: tuple[float, float] = (0.001, 0.995),
         reads: int = 4,
         question: str = "",
+        share: float | None = None,
     ) -> Engine:
         """The same first look, with thresholds, and a second look, learned from new pairs.
 
@@ -247,6 +257,7 @@ class Engine:
             read_band=read_band,
             reads=reads,
             question=question,
+            worth=_worth(truth, share),
             few=True,
         )
 
@@ -266,6 +277,7 @@ class Engine:
         read_band: tuple[float, float],
         reads: int,
         question: str,
+        worth: float,
         few: bool = False,
     ) -> Self:
         """Choose the policies, and learn the second look if there is a reader.
@@ -277,7 +289,11 @@ class Engine:
         from joinless.engine.fit import smoothed
 
         once, _ = rows.distinct()
-        rest = {"one_to_one": one_to_one, "margin": _TIE if one_to_one else 0.0}
+        rest: dict[str, Any] = {
+            "one_to_one": one_to_one,
+            "margin": _TIE if one_to_one else 0.0,
+            "worth": worth,
+        }
 
         def choose(chances: Doubles, truth: NDArray[Any]) -> Policy:
             if one_to_one and schema.one_list:
@@ -313,6 +329,7 @@ class Engine:
             one_list=schema.one_list,
             rivals=not set(RIVALRY).isdisjoint(model.names),
             question=question,
+            worth=worth,
         )
         return cls(schema, model, policy, second)
 
@@ -606,6 +623,16 @@ def _repeated(matches: Sequence[tuple[str, str]], one_list: bool) -> float:
         times = Counter(records)
         shares.append(sum(times[r] > 1 for r in records) / len(records))
     return max(shares)
+
+
+def _worth(truth: NDArray[Any], share: float | None) -> float:
+    """How many pairs a match counts for, so that matches make up the share stated."""
+    if share is None:
+        return 1.0
+    if not 0 < share < 1:
+        raise ValueError("the share of matches is a part of all pairs, between 0 and 1")
+    matches = float(np.sum(truth))
+    return share / (1 - share) * (len(truth) - matches) / max(matches, 1.0)
 
 
 def _survivors(keys: Sequence[tuple[str, str]], chances: Doubles) -> NDArray[np.bool_]:

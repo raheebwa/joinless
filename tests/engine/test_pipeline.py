@@ -502,6 +502,38 @@ def test_two_candidates_too_close_to_separate_are_both_unsure(engine: Engine) ->
         )
 
 
+# --- labels that hold more matches than the lists ---------------------------------------
+
+
+def test_told_that_matches_are_rarer_an_engine_finds_each_pair_less_likely(
+    vague_pairs: tuple[list[Pair], list[int]],
+) -> None:
+    pairs, labels = vague_pairs
+    share = sum(labels) / len(labels) / 10
+
+    def chances(engine: Engine, reader: Oracle | None = None) -> list[float]:
+        return [k.probability for k in engine.score_pairs(pairs, reader=reader)]
+
+    plain = Engine.fit(pairs, labels, reader=Oracle(), **QUICK)
+    told = Engine.fit(pairs, labels, reader=Oracle(), share=share, **QUICK)
+    before, after = chances(plain), chances(told)
+    doubted = [(b, a) for b, a in zip(before, after, strict=True) if 0.2 < b < 0.8]
+    assert doubted
+    assert all(0 < a < b / 2 for b, a in doubted)
+    # Tuning leaves the first look as it is, and tells the second.
+    tuned = plain.tune(pairs, labels, reader=Oracle(), share=share)
+    assert chances(tuned) == before
+    for engine in (told, tuned):
+        assert sum(chances(engine, Oracle())) < 0.9 * sum(chances(plain, Oracle()))
+
+
+def test_a_share_that_is_none_is_refused() -> None:
+    pairs, labels = labelled(60, seed=4)
+    for share in (0.0, 1.0, 40.0):
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            Engine.fit(pairs, labels, share=share, **QUICK)
+
+
 # --- pairs given more than once ------------------------------------------------------
 
 

@@ -116,15 +116,17 @@ def learn(
     one_list: bool,
     rivals: bool = True,
     question: str = "",
+    worth: float = 1.0,
 ) -> SecondLook:
     """Fit the weights and choose the policy, each on answers given without the pair's label.
 
     A view is one state of knowledge about the same pairs: their first probabilities, from
     models that never saw them, and which records have another confirmed link. ``read`` is
     asked once, for the numbers of the pairs that any view wants read. Without ``rivals`` a
-    pair is weighed alone, whatever else its records are paired with.
+    pair is weighed alone, whatever else its records are paired with. ``worth`` is how many
+    pairs a match counts for.
     """
-    from joinless.engine.fit import fit_weights
+    from joinless.engine.fit import fit_weights, shifted
 
     _require(band, reads)
     wanted = [_wanted(places, chances, band, reads, one_list) for chances, _ in views]
@@ -150,11 +152,13 @@ def learn(
             f"{matches} and {others}: label more pairs that look alike, or do without it"
         )
     held_out = np.concatenate([chances for chances, _ in views])
-    weights, held_out[counted] = fit_weights(
+    weights, unseen = fit_weights(
         np.vstack(found),
         truth[counted],
         groups=np.concatenate([np.asarray(groups)] * len(views))[counted],
     )
+    weights[-1] += math.log(worth)
+    held_out[counted] = shifted(unseen, worth)
     return SecondLook(
         tuple(weights.tolist()), choose(held_out, truth), band, reads, question
     )

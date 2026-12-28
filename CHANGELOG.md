@@ -26,6 +26,8 @@ warns nobody.
 - `joinless fit`, `link`, `screen` and `serve`, and a Dockerfile to run the server.
 - `joinless tune` and `Engine.tune`: adapt a fitted model to your own list with a few hundred
   checked pairs, without fitting it again.
+- `--share` on `fit` and `tune`: how rare a true match is on your list, when the checked pairs
+  hold more matches than real life does.
 - `joinless.engine.sanctions`: name screening against the OFAC, UN, EU and UK lists. It
   answers `match`, `unsure` or `no match` with the reason. It helps a reviewer; it is not
   legal advice, and finding nobody is not clearance. Ships need an IMO number to match.

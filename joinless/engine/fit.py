@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from joinless.engine.model import MAX_LEAVES, Calibration, Doubles, Tree, TreeModel
 
@@ -52,8 +52,12 @@ def fit(
     seeds: int = 3,
     folds: int = 5,
     threads: int = 1,
+    worth: float = 1.0,
 ) -> Fitted:
-    """Fit on every pair. Pairs that share a value in ``groups`` are held out together."""
+    """Fit on every pair. Pairs that share a value in ``groups`` are held out together.
+
+    The probabilities are for lists where a match is ``worth`` times as common as here.
+    """
     if leaves > MAX_LEAVES:
         raise ValueError(f"a tree may have at most {MAX_LEAVES} leaves, not {leaves}")
     truth = np.asarray(labels, dtype=np.int64)
@@ -70,7 +74,8 @@ def fit(
         trees = _boost(evidence[seen], truth[seen], parameters, rounds, seed=0)
         scores[unseen] = TreeModel(names, trees, _UNCALIBRATED).raw(evidence[unseen])
 
-    calibration = _calibrate(scores, truth)
+    found = _calibrate(scores, truth)
+    calibration = Calibration(found.score, shifted(found.probability, worth).tolist())
     trees = [
         tree
         for seed in range(seeds)
@@ -186,6 +191,12 @@ def _platt(scores: Doubles, truth: NDArray[Any]) -> Calibration:
     return Calibration(
         points.tolist(), _sigmoid(points * weights[0] + weights[1]).tolist()
     )
+
+
+def shifted(chances: ArrayLike, worth: float) -> Doubles:
+    """The chances, where a match is ``worth`` times as common beside the non-matches."""
+    chances = np.asarray(chances, dtype=float)
+    return np.asarray(worth * chances / (worth * chances + 1 - chances))
 
 
 def smoothed(chances: Doubles, truth: NDArray[Any]) -> NDArray[Any]:

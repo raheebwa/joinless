@@ -72,15 +72,32 @@ class Policy:
         return Verdict(Decision.MATCH, likely)
 
     @classmethod
-    def for_f1(cls, probabilities: ArrayLike, labels: ArrayLike, **rest: Any) -> Self:
-        """One threshold and no ``unsure``: the best F1 on held-out pairs."""
-        cut, found, answered, matches = _cuts(probabilities, labels)
+    def for_f1(
+        cls,
+        probabilities: ArrayLike,
+        labels: ArrayLike,
+        *,
+        worth: float = 1.0,
+        **rest: Any,
+    ) -> Self:
+        """One threshold and no ``unsure``: the best F1 on held-out pairs.
+
+        ``worth`` is how many pairs a match counts for, where the labels hold more or fewer
+        matches than the lists will.
+        """
+        cut, found, answered, matches = _cuts(probabilities, labels, worth)
         best = cut[int(np.argmax(2 * found / (answered + matches)))]
         return cls(float(best), float(best), **rest)
 
     @classmethod
     def for_precision(
-        cls, probabilities: ArrayLike, labels: ArrayLike, target: float, **rest: Any
+        cls,
+        probabilities: ArrayLike,
+        labels: ArrayLike,
+        target: float,
+        *,
+        worth: float = 1.0,
+        **rest: Any,
     ) -> Self:
         """The narrowest ``unsure`` band that keeps confident answers this good.
 
@@ -88,7 +105,7 @@ class Policy:
         matches, and at most ``1 - target`` of all matches are answered ``no match``. A
         target nothing reaches is refused rather than approximated.
         """
-        cut, found, answered, matches = _cuts(probabilities, labels)
+        cut, found, answered, matches = _cuts(probabilities, labels, worth)
         precise = np.flatnonzero(found >= target * answered)
         if not len(precise):
             raise ValueError(
@@ -106,7 +123,7 @@ def _percent(probability: float) -> str:
 
 
 def _cuts(
-    probabilities: ArrayLike, labels: ArrayLike
+    probabilities: ArrayLike, labels: ArrayLike, worth: float
 ) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any], float]:
     """Every threshold that separates two scores, the matches and pairs it lets through.
 
@@ -119,7 +136,9 @@ def _cuts(
     if not truth.any():
         raise ValueError("choosing a threshold needs at least one labelled match")
     order = np.argsort(-scores, kind="stable")
-    scores, found = scores[order], np.cumsum(truth[order])
+    truth = truth[order]
+    scores, found = scores[order], np.cumsum(worth * truth)
+    answered = found + np.cumsum(1 - truth)
     last = np.append(np.flatnonzero(scores[:-1] > scores[1:]), len(scores) - 1)
     below = np.append(scores[last[:-1] + 1], scores[-1])
-    return (scores[last] + below) / 2, found[last], last + 1, float(truth.sum())
+    return (scores[last] + below) / 2, found[last], answered[last], float(found[-1])

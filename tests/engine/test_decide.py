@@ -85,6 +85,19 @@ def test_the_best_f1_uses_one_threshold() -> None:
     assert policy.margin == 0.2
 
 
+def test_rarer_matches_call_for_a_higher_threshold() -> None:
+    # Above 0.5 three matches of four; above 0.8 two of two.
+    chances, truth = [0.9, 0.85, 0.7, 0.6, 0.2], [1, 1, 0, 1, 0]
+    assert Policy.for_f1(chances, truth).match_at < 0.6
+    assert Policy.for_f1(chances, truth, worth=0.1).match_at > 0.7
+    strict = [
+        Policy.for_precision(chances, truth, 0.7, worth=worth).match_at
+        for worth in (1.0, 0.1)
+    ]
+    assert strict[0] < 0.6
+    assert strict[1] > 0.7
+
+
 def test_a_precision_target_sets_both_ends_of_the_band() -> None:
     policy = Policy.for_precision(CHANCES, LABELS, 0.95, one_to_one=False)
     assert policy.match_at == pytest.approx(0.65)

@@ -196,7 +196,8 @@ def test_a_model_is_tuned_to_other_pairs(
     # The question the model was fitted with is asked again.
     assert set(FakeReader.questions) == {deep.PARTY}
 
-    assert main(["tune", model, pairs, "-o", plain, "--many-to-many"]) == 0
+    rarer = ["--many-to-many", "--share", "0.01"]
+    assert main(["tune", model, pairs, "-o", plain, *rarer]) == 0
     said = capsys.readouterr()
     assert "many to many" in said.out
     assert "the new model does without one" in said.err
