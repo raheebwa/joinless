@@ -1,6 +1,6 @@
 # ADR-0012 — Bring-your-own labelled pairs is the only scope addition
 
-**Status:** Accepted · **Date:** 2026-08-12
+**Status:** Superseded by [ADR-0018](0018-full-matching-engine.md) · **Date:** 2026-08-12
 
 ## Context
 

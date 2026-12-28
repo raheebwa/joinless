@@ -1,6 +1,6 @@
 # ADR-0010 — What this project claims, and what it does not
 
-**Status:** Accepted · **Date:** 2026-08-12
+**Status:** Superseded by [ADR-0018](0018-full-matching-engine.md) · **Date:** 2026-08-12
 
 ## Context
 
