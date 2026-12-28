@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: MIT
 """Collect, label and score real pairs that did not exist when the engine was frozen.
 
-    python evals/fresh.py collect --out DIR --since DATE --seed N
+    python evals/fresh.py collect --out DIR --since DATE --seed N --fitted DATA
     python evals/fresh.py sheet   --out DIR
     python evals/fresh.py settle  --out DIR
     python evals/fresh.py score   --out DIR --domain products --predictions FILE
+
+``--fitted`` names a folder with the pairs of ``evals/history.py``, and may be repeated: no
+record in any of them is collected again, however it has changed since. Between ``collect``
+and ``sheet``, ``evals/answer.py`` writes the predictions; any other system's are judged the
+same way. ``score --rehearsal`` judges by the shared identifiers instead of the labels.
 
 ``collect`` is run ten to thirteen days after the freeze, with the freeze date as ``--since``:
 long enough for the lists to fill, and Open Food Facts keeps only fourteen days of changes.
@@ -41,6 +46,7 @@ from evals.fresh_sources import DOMAINS, Domain, Record, Web
 from joinless.engine.index import Index
 from joinless.engine.types import Row
 
+FITTED_SEED = 2026  # what evals/history.py hashes its record ids with
 PAIRS = 260
 KNOWN_MATCHES = 70  # of those, pairs whose shared identifiers agree
 FEWEST_MATCHES = 60
@@ -128,6 +134,26 @@ def _list(path: Path, records: Iterable[Record], seed: int, side: str) -> Path:
     return path
 
 
+def _wording(side: str, shown: dict[str, str]) -> str:
+    return "\n".join([side, *shown.values()]).casefold()
+
+
+def fitted(folders: Iterable[Path], name: str) -> set[str]:
+    """Every record of a domain that something may have been fitted on: its id and its text.
+
+    A supplier typed again in other capitals is another record, and yet the same example.
+    """
+    found: set[str] = set()
+    for folder in folders:
+        paths = sorted((folder / f"history-{name}").glob("*.jsonl"))
+        if not paths:
+            raise SystemExit(f"{folder}: holds no history-{name}")
+        for row in (row for path in paths for row in _read(path)):
+            for side in ("left", "right"):
+                found |= {row[f"{side}_id"], _wording(side, row[side])}
+    return found
+
+
 def stratum(same: bool, rank: int, score: float) -> Stratum:
     band = next(i for i, (low, high) in enumerate(RANKS) if low <= rank <= high)
     return same, band, sum(score >= edge for edge in SCORES)
@@ -152,7 +178,7 @@ def _same_shared(row: Json) -> bool | None:
 
 
 def collect_domain(
-    name: str, domain: Domain, out: Path, since: date, seed: int
+    name: str, domain: Domain, out: Path, since: date, seed: int, used: set[str]
 ) -> Json:
     engine = _engine()
     raw = out / "raw" / name
@@ -166,10 +192,30 @@ def collect_domain(
     right_file = _list(
         raw / "right.jsonl", domain.right(web, since, records), seed, "right"
     )
-    left = {r["id"]: r for r in _read(left_file)}
+
+    # A left record goes with its match too, or it would be asked for with its answer gone.
+    def known(side: str, r: Json) -> bool:
+        own = _hashed(FITTED_SEED, side, r["key"])
+        return own in used or _wording(side, r["shown"]) in used
+
+    gone, codes = set(), set()
+    for r in _read(right_file):
+        if known("right", r):
+            gone.add(r["id"])
+            codes.add(r["shared_id"])
+    codes.discard(None)
+    whole = {r["id"]: r for r in _read(left_file)}
+    left = {
+        key: r
+        for key, r in whole.items()
+        if r["shared_id"] not in codes and not known("left", r)
+    }
+
+    def rights() -> Iterator[Json]:
+        return (r for r in _read(right_file) if r["id"] not in gone)
 
     index = Index.build(
-        (Row(r["id"], r["shown"]) for r in _read(right_file)), directory=raw / "index"
+        (Row(r["id"], r["shown"]) for r in rights()), directory=raw / "index"
     )
     queries = (Row(r["id"], r["shown"]) for r in left.values())
     offered = dict(index.candidates_many(queries, CANDIDATES))
@@ -181,7 +227,7 @@ def collect_domain(
             by_shared[record["shared_id"]].append(record["id"])
     right: dict[str, Json] = {}
     agree: set[tuple[str, str]] = set()
-    for record in _read(right_file):
+    for record in rights():
         if record["id"] in wanted:
             right[record["id"]] = record
         agree.update(
@@ -234,6 +280,7 @@ def collect_domain(
         "engine_sha256": engine,
         "sources": [asdict(source) for source in domain.sources],
         "records": {"left": len(left), "right": len(index)},
+        "left_out_as_fitted_on": {"left": len(whole) - len(left), "right": len(gone)},
         "candidate_pairs": sum(sizes.values()),
         "strata": [[*key, sizes[key], drawn[key]] for key in sorted(sizes)],
         "pairs": len(chosen),
@@ -260,9 +307,15 @@ def _engine() -> str:
 
 
 def collect(
-    out: Path, since: date, seed: int, names: Sequence[str], keep_raw: bool
+    out: Path,
+    since: date,
+    seed: int,
+    names: Sequence[str],
+    keep_raw: bool,
+    folders: Sequence[Path],
 ) -> bool:
     """Collect each domain not collected yet; a failed one is reported and can be rerun."""
+    used = {name: fitted(folders, name) for name in names}
     out.mkdir(parents=True, exist_ok=True)
     (out / "sealed").mkdir(mode=0o700, exist_ok=True)
     (out / "NOT-FOR-FITTING.txt").write_text(
@@ -280,7 +333,7 @@ def collect(
             print(f"{name}: already collected")
             continue
         try:
-            summary = collect_domain(name, DOMAINS[name], out, since, seed)
+            summary = collect_domain(name, DOMAINS[name], out, since, seed, used[name])
         except _BROKEN as error:
             print(f"{name}: unavailable: {type(error).__name__}: {error}")
             whole = False
@@ -475,8 +528,10 @@ def _rates(
     return result
 
 
-def score(out: Path, name: str, predictions: Path) -> Json:
+def score(out: Path, name: str, predictions: Path, rehearsal: bool = False) -> Json:
     """Judge predictions of the form ``{"pair_id": ..., "match": 0|1, "unsure": 0|1}``.
+
+    Whose they are does not matter, and ``unsure`` may be left out.
 
     F1, precision and recall take ``match`` as it stands, as evals/scorer.py does. The rates
     per 1,000 records looked up count what the engine would have done on its own: an unsure
@@ -486,8 +541,16 @@ def score(out: Path, name: str, predictions: Path) -> Json:
     of them wrong, adds nothing to them, so they are too narrow at the bottom of the ranking.
     """
     sealed = out / "sealed" / name
-    labels = {row["pair_id"]: row["label"] for row in _read(sealed / "labels.jsonl")}
-    answers = {row["pair_id"]: row for row in _read(predictions)}
+    if rehearsal:
+        labels = {r["pair_id"]: _same_shared(r) for r in _read(sealed / "pairs.jsonl")}
+    else:
+        labels = {r["pair_id"]: r["label"] for r in _read(sealed / "labels.jsonl")}
+    given = list(_read(predictions))
+    answers = {row["pair_id"]: row for row in given}
+    if len(answers) != len(given):
+        raise SystemExit("rejected: a pair is answered twice")
+    if any({row["match"], row.get("unsure", 0)} - {0, 1} for row in given):
+        raise SystemExit("rejected: 'match' and 'unsure' are 0 or 1")
     if answers.keys() != labels.keys():
         raise SystemExit(
             f"rejected: {len(answers.keys() ^ labels.keys())} pair(s) do not line up"
@@ -499,7 +562,7 @@ def score(out: Path, name: str, predictions: Path) -> Json:
             strata[str(row["stratum"])].append(
                 (
                     row["weight"],
-                    label,
+                    int(label),
                     int(answer["match"]),
                     int(answer.get("unsure", 0)),
                 )
@@ -527,6 +590,9 @@ def score(out: Path, name: str, predictions: Path) -> Json:
         figures[key] = {"value": value, "ci95": [low, high]}
     return {
         "domain": name,
+        "judged_by": "shared identifiers: a rehearsal, not a result"
+        if rehearsal
+        else "labels",
         "engine_unchanged_since_collection": summary["engine_sha256"] == _engine(),
         "pairs": len(labels),
         "left_out_cannot_tell": sum(label is None for label in labels.values()),
@@ -548,17 +614,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     gather, judge = commands.choices["collect"], commands.choices["score"]
     gather.add_argument("--since", type=date.fromisoformat, required=True)
     gather.add_argument("--seed", type=int, required=True)
+    gather.add_argument("--fitted", type=Path, required=True, action="append")
     gather.add_argument("--domain", choices=DOMAINS, action="append")
     gather.add_argument("--keep-raw", action="store_true")
     judge.add_argument("--domain", choices=DOMAINS, required=True)
     judge.add_argument("--predictions", type=Path, required=True)
+    judge.add_argument("--rehearsal", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "collect":
         if args.since >= datetime.now(UTC).date():
             raise SystemExit("--since must be a day that has passed")
         names = args.domain or list(DOMAINS)
         return (
-            0 if collect(args.out, args.since, args.seed, names, args.keep_raw) else 1
+            0
+            if collect(
+                args.out, args.since, args.seed, names, args.keep_raw, args.fitted
+            )
+            else 1
         )
     if args.command == "sheet":
         sheet(args.out)
@@ -568,7 +640,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _write(args.out / "sealed" / name / "settled.json", [report])
             print(json.dumps({"domain": name, **report}, indent=2))
     else:
-        print(json.dumps(score(args.out, args.domain, args.predictions), indent=2))
+        result = score(args.out, args.domain, args.predictions, args.rehearsal)
+        print(json.dumps(result, indent=2))
     return 0
 
 

@@ -151,11 +151,13 @@ def prf(y, pred):
     }
 
 
-def best_threshold(y, s):
-    """The cut with the highest F1, placed halfway between the two scores it separates."""
+def best_threshold(y, s, w=None):
+    """The cut with the highest F1, placed halfway between the two scores it separates.
+    `w` is how many pairs each one counts for."""
+    w = np.ones(len(s)) if w is None else w
     order = np.argsort(-s, kind="stable")
-    ss, tp = s[order], np.cumsum(y[order])
-    f1 = 2 * tp / (np.arange(1, len(s) + 1) + y.sum())
+    ss, tp = s[order], np.cumsum((w * y)[order])
+    f1 = 2 * tp / (np.cumsum(w[order]) + (w * y).sum())
     ends = np.r_[ss[:-1] != ss[1:], True]  # equal scores cannot be split
     i = int(np.argmax(np.where(ends, f1, -1)))
     return float((ss[i] + ss[i + 1]) / 2 if i + 1 < len(ss) else ss[i]), float(f1[i])
@@ -169,14 +171,33 @@ def folds(y):
     )
 
 
-def report(ytr, train_scores, yva, valid_scores):
-    thr, train_f1 = best_threshold(ytr, train_scores)
+def report(tr, train_scores, va, valid_scores):
+    """Train pairs may carry a `weight`; where pairs to answer have no label, only the answers count."""
+    ytr = np.array([p["label"] for p in tr], bool)
+    thr, train_f1 = best_threshold(
+        ytr, train_scores, np.array([p.get("weight", 1.0) for p in tr])
+    )
+    if "label" not in va[0]:
+        return {
+            "threshold": thr,
+            "train_f1": round(train_f1, 4),
+            "answers": (valid_scores >= thr).tolist(),
+        }
+    yva = np.array([p["label"] for p in va], bool)
     return {
         "threshold": thr,
         "train_f1": round(train_f1, 4),
         "valid": prf(yva, valid_scores >= thr),
         "optimistic_f1": round(best_threshold(yva, valid_scores)[1], 4),
     }
+
+
+def best_setup(setups):
+    """The one with the best F1 on train, among those the tools' docs describe."""
+    return max(
+        (k for k in setups if not k.startswith("undocumented")),
+        key=lambda k: setups[k]["train_f1"],
+    )
 
 
 # ---------------------------------------------------------------- Splink
@@ -436,8 +457,7 @@ class Splink:
         return np.array([got[k] for k in want], dtype=float)
 
 
-def run_splink(bench, tr, va, log):
-    schema = SCHEMA[bench]
+def run_splink(schema, tr, va, log):
     recs = {
         s: {p[s + "_id"]: clean(p[s], schema) for p in tr + va}
         for s in ("left", "right")
@@ -451,7 +471,7 @@ def run_splink(bench, tr, va, log):
         for f in schema["short"] + schema["year"]
     }
     ttab, vtab = (splink_tables(p, recs, schema, freq) for p in (tr, va))
-    ytr, yva = (np.array([p["label"] for p in x], bool) for x in (tr, va))
+    ytr = np.array([p["label"] for p in tr], bool)
 
     out = {}
     for text in ("library", "product", "cosine", "both"):
@@ -469,7 +489,7 @@ def run_splink(bench, tr, va, log):
                     oof[held] = base.score(base.fit([tr[i] for i in fit]), ttab, tr)[
                         held
                     ]
-            out[f"{text}+{how}"] = report(ytr, oof, yva, base.score(full, vtab, va))
+            out[f"{text}+{how}"] = report(tr, oof, va, base.score(full, vtab, va))
             log(f"{text}+{how}", out[f"{text}+{how}"], time.time() - t0)
     return out
 
@@ -530,7 +550,7 @@ def dedupe_variables(schema, setup, corpus):
     return out
 
 
-def run_dedupe(bench, tr, va, log):
+def run_dedupe(schema, tr, va, log):
     import dedupe
     from dedupe import variables as v
 
@@ -542,8 +562,6 @@ def run_dedupe(bench, tr, va, log):
         self.name = name or self.name
 
     v.Text.__init__ = named_text
-
-    schema = SCHEMA[bench]
 
     def prepare(rec):
         out = clean(rec, schema)
@@ -577,7 +595,7 @@ def run_dedupe(bench, tr, va, log):
         f: [r[f] for s in seen.values() for r in s.values() if r[f]]
         for f in schema["long"] + [f + "_words" for f in schema["long"]]
     }
-    ytr, yva = (np.array([p["label"] for p in x], bool) for x in (tr, va))
+    ytr = np.array([p["label"] for p in tr], bool)
     ex_tr, ex_va = [pair_view(p) for p in tr], [pair_view(p) for p in va]
 
     def linker(setup):
@@ -611,11 +629,11 @@ def run_dedupe(bench, tr, va, log):
                     .predict_proba(xtr[held])[:, 1]
                 )
             full = clone(classifier).fit(xtr, ytr)
-            return full, report(ytr, oof, yva, full.predict_proba(xva)[:, 1])
+            return full, report(tr, oof, va, full.predict_proba(xva)[:, 1])
 
         full, out[setup] = evaluate(lk.classifier)
         log(setup, out[setup], time.time() - t0)
-        if setup == "improved":
+        if setup == "improved" and "label" in va[0]:
             # Not in the docs: swap dedupe's logistic regression for a random forest on the same distances.
             forest = RandomForestClassifier(
                 300, min_samples_leaf=2, random_state=SEED, n_jobs=1
@@ -626,7 +644,7 @@ def run_dedupe(bench, tr, va, log):
                 out["undocumented: improved+random forest"],
                 time.time() - t0,
             )
-            if bench == "abt-buy":
+            if schema is SCHEMA["abt-buy"]:
                 check_public_api(
                     linker(setup),
                     seen,
@@ -700,12 +718,9 @@ def main():
                 )
 
             setups = (run_splink if tool == "splink" else run_dedupe)(
-                bench, tr, va, log
+                SCHEMA[bench], tr, va, log
             )
-            chosen = max(
-                (k for k in setups if not k.startswith("undocumented")),
-                key=lambda k: setups[k]["train_f1"],
-            )
+            chosen = best_setup(setups)
             results["benchmarks"].setdefault(bench, {})[tool] = {
                 "chosen": chosen,
                 **setups[chosen],

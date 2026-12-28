@@ -28,14 +28,14 @@ if str(ROOT) not in sys.path:  # run as a script, only evals/ itself is on the p
     sys.path.insert(0, str(ROOT))
 
 from evals import fresh_sources as sources
-from evals.fresh import CANDIDATES, Json, _hashed, _list, _read, _write
+from evals.fresh import CANDIDATES, FITTED_SEED, Json, _hashed, _list, _read, _write
 from evals.fresh_sources import Record, Source, Web
 from joinless.engine.index import Index
 from joinless.engine.types import Row
 
 CUT = date(2026, 12, 1)
 LAST = CUT - timedelta(days=1)
-SEED = 2026
+SEED = FITTED_SEED  # evals/fresh.py finds the records by it, to leave them out
 QUERIES = 550  # ten candidates each
 FEWEST_MATCHES = 400
 VALID = 0.25

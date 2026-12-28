@@ -57,7 +57,32 @@ def domain(left: Callable[[], Iterable[Record]], count: int = 100) -> Domain:
 
 
 @pytest.fixture
-def out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def used(tmp_path: Path) -> Path:
+    """Training pairs of every domain a test collects, of records found in none of them."""
+    for name in ("products", "broken", "empty", "few"):
+        train(
+            tmp_path / "data",
+            name,
+            ("nobody", {"name": "-"}),
+            ("nothing", {"name": "+"}),
+        )
+    return tmp_path / "data"
+
+
+def train(
+    folder: Path,
+    name: str,
+    left: tuple[str, dict[str, str]],
+    right: tuple[str, dict[str, str]],
+) -> None:
+    pair: dict[str, Any] = {"label": 1}
+    for side, (key, shown) in (("left", left), ("right", right)):
+        pair |= {f"{side}_id": fresh._hashed(fresh.FITTED_SEED, side, key), side: shown}
+    fresh._write(folder / f"history-{name}" / "train.jsonl", [pair])
+
+
+@pytest.fixture
+def out(tmp_path: Path, used: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A finished collection of one domain."""
     made = domain(lambda: (product(n, "left", shared=n % 4 != 0) for n in range(100)))
     monkeypatch.setattr(fresh, "DOMAINS", {"products": made})
@@ -65,6 +90,7 @@ def out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     assert (
         fresh.main(
             ["collect", "--out", str(folder), "--since", "2020-01-10", "--seed", "3"]
+            + ["--fitted", str(used)]
         )
         == 0
     )
@@ -156,9 +182,46 @@ def test_the_competing_candidates_of_every_pair_are_there_in_no_telling_order(
         assert offered == sorted(offered)
 
 
-def test_the_same_seed_gives_the_same_pairs(out: Path, tmp_path: Path) -> None:
-    fresh.collect(tmp_path / "again", SINCE, 3, ["products"], keep_raw=True)
-    fresh.collect(tmp_path / "other", SINCE, 4, ["products"], keep_raw=False)
+def test_no_record_something_was_fitted_on_is_collected_again(
+    out: Path, used: Path, tmp_path: Path
+) -> None:
+    retyped = fresh.scrub(product(8, "left"))
+    other = ("other", {"name": "?"})
+    train(used, "products", ("left-9000000007", {"name": "since changed"}), other)
+    train(tmp_path / "older", "products", other, ("right-9000000009", {"name": "*"}))
+    train(
+        tmp_path / "third",
+        "products",
+        ("k", {k: v.upper() for k, v in retyped.items()}),
+        other,
+    )
+    folders = [used, tmp_path / "older", tmp_path / "third"]
+    fresh.collect(tmp_path / "again", SINCE, 3, ["products"], False, folders)
+    names: dict[str, set[str]] = {"left": set(), "right": set()}
+    for pair in lines(tmp_path / "again" / "pairs" / "products.jsonl"):
+        names["left"].add(pair["left"]["name"].split()[3])
+    for row in lines(tmp_path / "again" / "pairs" / "products.context.jsonl"):
+        names["right"] |= {c["right"]["name"].split()[3] for c in row["candidates"]}
+    # 7 by its id, 8 by its text, and 9 because its match was fitted on.
+    assert names["left"].isdisjoint({"7", "8", "9"})
+    assert "9" not in names["right"]
+    summary = lines(tmp_path / "again" / "sealed" / "products" / "summary.json")[0]
+    assert summary["left_out_as_fitted_on"] == {"left": 3, "right": 1}
+    assert summary["records"] == {"left": 97, "right": 99}
+
+
+def test_a_folder_without_training_pairs_is_no_proof_of_anything(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SystemExit, match="holds no history-products"):
+        fresh.fitted([tmp_path], "products")
+
+
+def test_the_same_seed_gives_the_same_pairs(
+    out: Path, used: Path, tmp_path: Path
+) -> None:
+    fresh.collect(tmp_path / "again", SINCE, 3, ["products"], True, [used])
+    fresh.collect(tmp_path / "other", SINCE, 4, ["products"], False, [used])
     pairs = [
         (folder / "pairs" / "products.jsonl").read_text()
         for folder in (out, tmp_path / "again", tmp_path / "other")
@@ -178,7 +241,10 @@ def test_a_small_stratum_is_taken_whole_and_its_turns_go_to_the_others() -> None
 
 
 def test_a_domain_that_fails_is_reported_and_the_next_run_goes_on_from_there(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    used: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     def broken() -> Iterable[Record]:
         raise OSError("the source is down")
@@ -187,7 +253,8 @@ def test_a_domain_that_fails_is_reported_and_the_next_run_goes_on_from_there(
     monkeypatch.setattr(
         fresh, "DOMAINS", {"broken": domain(broken), "empty": domain(list), "few": few}
     )
-    run = ["collect", "--out", str(tmp_path), "--since", "2020-01-10", "--seed", "3"]
+    run = ["collect", "--fitted", str(used), "--out", str(tmp_path)]
+    run += ["--since", "2020-01-10", "--seed", "3"]
     assert fresh.main(run) == 1
     said = capsys.readouterr().out
     assert "broken: unavailable: OSError: the source is down" in said
@@ -206,6 +273,7 @@ def test_a_date_still_to_come_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="has passed"):
         fresh.main(
             ["collect", "--out", str(tmp_path), "--since", "2999-01-01", "--seed", "1"]
+            + ["--fitted", str(tmp_path)]
         )
 
 
@@ -376,6 +444,35 @@ def test_predictions_for_other_pairs_are_rejected(out: Path) -> None:
     right = settled(out)
     with pytest.raises(SystemExit, match="1 pair"):
         judge(out, {p: {"match": 0} for p in list(right)[1:]})
+    with pytest.raises(SystemExit, match="0 or 1"):
+        judge(out, {p: {"match": 2} for p in right})
+    path = out / "predictions.jsonl"
+    path.write_text(json.dumps({"pair_id": next(iter(right)), "match": 0}) + "\n")
+    path.write_text(path.read_text() * 2)
+    with pytest.raises(SystemExit, match="answered twice"):
+        fresh.score(out, "products", path)
+
+
+def test_a_rehearsal_needs_no_labels_and_says_what_it_is(
+    out: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = out / "all.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps({"pair_id": p, "match": int(a == "same")}) + "\n"
+            for p, a in truth(out).items()
+        )
+    )
+    capsys.readouterr()
+    where = ["--out", str(out), "--domain", "products", "--predictions", str(path)]
+    fresh.main(["score", *where, "--rehearsal"])
+    result = json.loads(capsys.readouterr().out)
+    assert "not a result" in result["judged_by"]
+    assert result["f1_as_sampled"]["value"] == 1
+    assert result["matches"] == fresh.KNOWN_MATCHES
+    assert result["left_out_cannot_tell"] > 0  # a quarter of the records have no code
+    with pytest.raises(FileNotFoundError):
+        fresh.main(["score", *where])
 
 
 def test_the_rules_exist_for_every_domain() -> None:
