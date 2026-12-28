@@ -19,6 +19,7 @@ rows ──► Index ──► candidate pairs ──► Comparer ──► evid
 | `engine/fit.py` | fits that model from labelled pairs | `lightgbm` (extra `fit`) |
 | `engine/assign.py` | one-to-one assignment over scored pairs | standard library |
 | `engine/decide.py` | probability to `match`, `unsure`, `no match` | standard library |
+| `engine/second.py` | which doubtful pairs a slow `Reader` is shown, and how its answer is weighed | `numpy` |
 | `engine/pipeline.py` | `Engine`: the one object callers use | the above |
 | `engine/server.py` | HTTP server a company runs itself | standard library |
 | `engine/files.py` | reads lists and labelled pairs, writes links | standard library |

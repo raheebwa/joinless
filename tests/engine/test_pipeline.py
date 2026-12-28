@@ -9,7 +9,8 @@ import random
 import subprocess
 import sys
 import warnings
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,8 @@ from joinless.engine.compare import (
 from joinless.engine.decide import Policy
 from joinless.engine.model import UnusableModel
 from joinless.engine.pipeline import Engine, Pair
-from joinless.engine.types import Decision, Row
+from joinless.engine.second import READER
+from joinless.engine.types import Decision, Link, Row
 
 MAKERS = ["zorblat", "quibbix", "nembly", "farlow", "dretch"]
 KINDS = ["kettle", "toaster", "lamp", "fan heater", "radio", "blender"]
@@ -289,6 +291,188 @@ def test_a_confirmed_link_counts_against_a_second_one_for_its_record() -> None:
     )
 
 
+class Oracle:
+    """A reader that is right nine times in ten, and always gives the same answer."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
+
+    def margins(self, pairs: Sequence[Pair]) -> list[float]:
+        self.asked += [(a.id, b.id) for a, b in pairs]
+        return [self._margin(a.id, b.id) for a, b in pairs]
+
+    def _margin(self, left: str, right: str) -> float:
+        wrong = random.Random(f"{left} {right}").random() < 0.1
+        return 4.0 if (left[1:] == right[1:].rstrip("ab")) != wrong else -4.0
+
+
+def vague(size: int, seed: int) -> tuple[list[Row], list[Row]]:
+    """Without codes or prices several products read the same, so words cannot decide."""
+    left, right = catalogue(size, seed)
+    return (
+        [Row(r.id, {"name": " ".join(r.fields["name"].split()[:3])}) for r in left],
+        [
+            Row(
+                r.id,
+                {
+                    "title": " ".join(
+                        w for w in r.fields["title"].split() if w.isalpha()
+                    )
+                },
+            )
+            for r in right
+        ],
+    )
+
+
+QUICK: dict[str, Any] = {"rounds": 40, "leaves": 6, "seeds": 1}
+
+
+@pytest.fixture(scope="module")
+def vague_pairs() -> tuple[list[Pair], list[int]]:
+    left, right = vague(120, seed=21)
+    index = {(a.id, b.id) for a, b in labelled(120, seed=21)[0]}
+    pairs = [(a, b) for a in left for b in right if (a.id, b.id) in index]
+    return pairs, [int(a.id[1:] == b.id[1:]) for a, b in pairs]
+
+
+@pytest.fixture(scope="module")
+def reading(vague_pairs: tuple[list[Pair], list[int]]) -> Engine:
+    return Engine.fit(*vague_pairs, reader=Oracle(), **QUICK)
+
+
+def right_answers(links: Iterator[Link]) -> tuple[int, int]:
+    matches = [k for k in links if k.decision is Decision.MATCH]
+    return sum(k.left[1:] == k.right[1:] for k in matches), len(matches)
+
+
+def test_a_reader_settles_what_words_cannot(reading: Engine) -> None:
+    left, right = vague(120, seed=22)
+    correct, answered = right_answers(reading.link(left, right, reader=Oracle()))
+    without, _ = right_answers(reading.link(left, right))
+    assert correct > without + 15
+    assert correct / answered > 0.75
+
+
+def test_only_doubtful_pairs_are_read(
+    vague_pairs: tuple[list[Pair], list[int]],
+) -> None:
+    reader = Oracle()
+    engine = Engine.fit(
+        *vague_pairs, reader=reader, read_band=(0.01, 0.9), reads=2, **QUICK
+    )
+    assert 0 < len(set(reader.asked)) == len(reader.asked) < len(vague_pairs[0]) / 2
+    left, right = vague(40, seed=23)
+    first = {(k.left, k.right): k for k in engine.score_pairs(_all(left, right))}
+    reader = Oracle()
+    second = engine.score_pairs(_all(left, right), reader=reader)
+    assert max(Counter(a for a, _ in reader.asked).values()) == 2
+    assert all(0.01 < first[key].probability < 0.9 for key in reader.asked)
+    read = [k for k in second if READER in k.evidence]
+    assert [(k.left, k.right) for k in read] == sorted(
+        reader.asked, key=[(k.left, k.right) for k in second].index
+    )
+    for link in second:
+        if first[link.left, link.right].probability <= 0.01:
+            assert link.probability == first[link.left, link.right].probability
+
+
+def _all(left: list[Row], right: list[Row]) -> list[Pair]:
+    return [(a, b) for a in left for b in right]
+
+
+def test_the_first_look_still_works_alone_and_says_so(
+    reading: Engine, vague_pairs: tuple[list[Pair], list[int]]
+) -> None:
+    plain = Engine.fit(*vague_pairs, **QUICK)
+    assert (reading.policy, reading.model.to_json()) == (
+        plain.policy,
+        plain.model.to_json(),
+    )
+    left, right = vague(30, seed=24)
+    said = "; judged without the reader this engine was fitted with"
+    for ask in (
+        lambda e: e.link(left, right),
+        lambda e: e.score_pairs(_all(left, right)),
+    ):
+        links, expected = list(ask(reading)), list(ask(plain))
+        assert links == [replace(k, reason=k.reason + said) for k in expected]
+    assert all(said not in k.reason for k in reading.link(left, right, reader=Oracle()))
+
+
+def test_a_reader_the_engine_never_learned_from_is_refused(engine: Engine) -> None:
+    left, right = catalogue(3, seed=7)
+    with pytest.raises(ValueError, match="fitted without a reader"):
+        list(engine.link(left, right, reader=Oracle()))
+    with pytest.raises(ValueError, match="fitted without a reader"):
+        engine.score_pairs([(left[0], right[0])], reader=Oracle())
+
+
+def test_linking_and_scoring_agree_when_reading_too(
+    reading: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, right = vague(20, seed=25)
+    linked = list(reading.link(left, right, limit=20, reader=Oracle()))
+    # Only the candidates that linking found: any other would be one more rival.
+    everything = Engine(
+        reading.schema, reading.model, replace(reading.policy, unsure_from=0.0)
+    )
+    lefts, rights = {r.id: r for r in left}, {r.id: r for r in right}
+    pairs = [
+        (lefts[k.left], rights[k.right]) for k in everything.link(left, right, limit=20)
+    ]
+    random.Random(0).shuffle(pairs)
+    pairs.sort(key=lambda pair: int(pair[1].id[1:]))
+    scored = {
+        (k.left, k.right): k
+        for k in reading.score_pairs(pairs + pairs[:50], reader=Oracle())
+    }
+    assert linked
+    for link in linked:
+        same = scored[link.left, link.right]
+        assert (link.decision, link.reason) == (same.decision, same.reason)
+        assert link.probability == pytest.approx(same.probability)
+        assert link.evidence == pytest.approx(same.evidence)
+    monkeypatch.setattr(pipeline, "_BATCH", 7)
+    assert list(reading.link(left, right, limit=20, reader=Oracle())) == linked
+
+
+def test_confirmed_links_count_in_the_second_look_too(reading: Engine) -> None:
+    left, right = vague(20, seed=26)
+    before, after = (
+        reading.score_pairs(
+            [(left[1], right[1])], right, confirmed=known, reader=Oracle()
+        )
+        for known in ((), [("L1", "R7")])
+    )
+    assert after[0].probability < before[0].probability
+
+
+def test_an_engine_may_learn_from_a_reader_without_confirmed_links(
+    vague_pairs: tuple[list[Pair], list[int]],
+) -> None:
+    engine = Engine.fit(*vague_pairs, reader=Oracle(), confirmed=False, **QUICK)
+    left, right = vague(20, seed=26)
+    pair = [(left[1], right[1])]
+    told = engine.score_pairs(pair, right, confirmed=[("L1", "R7")], reader=Oracle())
+    assert told == engine.score_pairs(pair, right, reader=Oracle())
+
+
+def test_a_reader_that_skips_a_pair_is_refused(reading: Engine) -> None:
+    class Forgetful(Oracle):
+        def margins(self, pairs: Sequence[Pair]) -> list[float]:
+            return super().margins(pairs)[1:]
+
+    left, right = vague(20, seed=25)
+    with pytest.raises(ValueError, match=r"asked about \d+ pairs and answered \d+"):
+        list(reading.link(left, right, reader=Forgetful()))
+
+
+def test_lists_with_nothing_in_common_link_nothing(reading: Engine) -> None:
+    left, right = [Row("a", {"name": "kettle"})], [Row("b", {"title": "zzz"})]
+    assert list(reading.link(left, right, reader=Oracle())) == []
+
+
 def test_without_rivals_each_pair_is_judged_alone(alone: Engine) -> None:
     left, right = catalogue(5, seed=11)
     pairs = [(a, b) for a in left for b in right]
@@ -332,6 +516,23 @@ def test_a_saved_engine_gives_the_same_links(engine: Engine, tmp_path: Path) -> 
     loaded = Engine.load(tmp_path / "engine.json")
     assert (loaded.schema, loaded.policy) == (engine.schema, engine.policy)
     assert list(loaded.link(left, right)) == list(engine.link(left, right))
+
+
+def test_a_saved_second_look_reads_the_same(reading: Engine, tmp_path: Path) -> None:
+    path = tmp_path / "engine.json"
+    reading.save(path)
+    loaded = Engine.load(path)
+    assert loaded.second == reading.second
+    left, right = vague(30, seed=10)
+    assert list(loaded.link(left, right, reader=Oracle())) == list(
+        reading.link(left, right, reader=Oracle())
+    )
+    document = json.loads(path.read_text())
+    for damage in ({"weights": [1.0]}, {"band": 3}, {"policy": None}):
+        damaged = {**document, "second": {**document["second"], **damage}}
+        path.write_text(json.dumps(damaged))
+        with pytest.raises(UnusableModel, match="not a whole engine"):
+            Engine.load(path)
 
 
 def _files(engine: Engine, path: Path) -> Iterator[tuple[object, str]]:

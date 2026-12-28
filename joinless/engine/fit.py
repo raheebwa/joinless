@@ -181,26 +181,61 @@ def _platt(scores: Doubles, truth: NDArray[Any]) -> Calibration:
     target = np.where(
         truth == 1, (matches + 1) / (matches + 2), 1 / (len(truth) - matches + 2)
     )
-    design = np.column_stack([scores, np.ones(len(scores))])
-    weights = np.array([0.0, 0.0])
+    weights = _logistic(np.column_stack([scores, np.ones(len(scores))]), target, 0.0)
+    points = np.linspace(scores.min() - 10, scores.max() + 10, 1024)
+    return Calibration(
+        points.tolist(), _sigmoid(points * weights[0] + weights[1]).tolist()
+    )
+
+
+def fit_weights(
+    evidence: Doubles,
+    labels: NDArray[Any],
+    *,
+    groups: Sequence[Any] | NDArray[Any],
+    folds: int = 5,
+) -> tuple[Doubles, Doubles]:
+    """A logistic regression: a weight per column, the constant last, and each pair's
+    probability from weights fitted without its group."""
+    fold = _folds(labels, np.asarray(groups), folds)
+    held_out = np.empty(len(labels))
+    for k in range(folds):
+        weights = _standardised(evidence[fold != k], labels[fold != k])
+        held_out[fold == k] = _sigmoid(evidence[fold == k] @ weights[:-1] + weights[-1])
+    return _standardised(evidence, labels), held_out
+
+
+def _standardised(evidence: Doubles, labels: NDArray[Any]) -> Doubles:
+    """Fitted on columns brought to one scale, so that the penalty treats them alike."""
+    middle, spread = evidence.mean(axis=0), evidence.std(axis=0)
+    spread = np.where(spread > 0, spread, 1)
+    design = np.column_stack([(evidence - middle) / spread, np.ones(len(evidence))])
+    weights = _logistic(design, labels, 1.0)
+    slopes = weights[:-1] / spread
+    return np.append(slopes, weights[-1] - middle @ slopes)
+
+
+def _logistic(design: Doubles, target: NDArray[Any], penalty: float) -> Doubles:
+    """Newton's method. The last column is the constant, which is not penalised."""
+    weights = np.zeros(design.shape[1])
+    pull = np.full(len(weights), penalty)
+    pull[-1] = 0
 
     def loss(tried: Doubles) -> float:
         lean = design @ tried
-        return float(np.sum(np.logaddexp(0, lean) - target * lean))
+        misfit = np.sum(np.logaddexp(0, lean) - target * lean)
+        return float(misfit + np.sum(pull * tried**2) / 2)
 
     for _ in range(50):
         guess = _sigmoid(design @ weights)
-        slope = design.T @ (guess - target)
-        curve = (design.T * (guess * (1 - guess))) @ design + 1e-9 * np.eye(2)
+        slope = design.T @ (guess - target) + pull * weights
+        curve = (design.T * (guess * (1 - guess))) @ design + np.diag(pull + 1e-9)
         step = np.linalg.solve(curve, slope)
         # A full Newton step can overshoot and never come back.
         while loss(weights - step) > loss(weights) and np.abs(step).max() > 1e-9:
             step /= 2
         weights = weights - step
-    points = np.linspace(scores.min() - 10, scores.max() + 10, 1024)
-    return Calibration(
-        points.tolist(), _sigmoid(points * weights[0] + weights[1]).tolist()
-    )
+    return weights
 
 
 def _sigmoid(values: Doubles) -> Doubles:

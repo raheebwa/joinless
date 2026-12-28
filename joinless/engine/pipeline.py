@@ -11,7 +11,12 @@ goes over the pairs twice and keeps them on disk in between:
 2. read the evidence back in batches, add how far each pair leads its rivals, and score it.
 
 What stays in memory is about 60 bytes per record, one batch, the word statistics of a
-sample, and the pairs likely enough to be reported. The number of candidates does not matter.
+sample, and the pairs likely enough to be reported or read. The number of candidates does not matter.
+
+**The second look.** A ``reader`` is a slow, better judge of two texts. An engine fitted with
+one asks it about the doubtful pairs only (:mod:`joinless.engine.second`). The engine keeps
+its first look and that look's own policy, so it still works where the reader is missing, and
+then says so in the reason of every link.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ import math
 import sqlite3
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import asdict
 from functools import lru_cache
@@ -51,7 +56,8 @@ from joinless.engine.compare import (
 )
 from joinless.engine.decide import Policy, Verdict
 from joinless.engine.index import Index
-from joinless.engine.model import TreeModel, UnusableModel
+from joinless.engine.model import Doubles, TreeModel, UnusableModel
+from joinless.engine.second import READER, Flags, Reader, SecondLook, learn
 from joinless.engine.types import Link, Row, ScoredPair
 
 SCHEMA = "joinless/engine@1"
@@ -69,10 +75,17 @@ _FEW = 0.05  # repeated matches up to this share are taken for labelling slips
 class Engine:
     """A schema, a fitted model and a policy, ready to link lists that follow the schema."""
 
-    def __init__(self, schema: Schema, model: TreeModel, policy: Policy) -> None:
+    def __init__(
+        self,
+        schema: Schema,
+        model: TreeModel,
+        policy: Policy,
+        second: SecondLook | None = None,
+    ) -> None:
         self.schema = schema
         self.model = model
         self.policy = policy
+        self.second = second
         produced = {name: i for i, name in enumerate(_names(schema))}
         if unknown := [name for name in model.names if name not in produced]:
             raise UnusableModel(
@@ -91,6 +104,9 @@ class Engine:
         confirmed: bool = True,
         precision: float | None = None,
         one_to_one: bool | None = None,
+        reader: Reader | None = None,
+        read_band: tuple[float, float] = (0.001, 0.995),
+        reads: int = 4,
         **options: Any,
     ) -> Self:
         """Learn from labelled pairs. ``options`` go to :func:`joinless.engine.fit.fit`.
@@ -108,6 +124,10 @@ class Engine:
         Thresholds are the best for F1, or the ones that reach ``precision``, on pairs the
         scoring model had not seen. Unless ``one_to_one`` says, links are kept one to one
         when the matches given already are, or very nearly.
+
+        With a ``reader``, pairs whose first probability lies inside ``read_band`` are read
+        too, at most the ``reads`` likeliest of each left record, and the engine learns how
+        far to trust what it says. Give the same reader to :meth:`link`.
         """
         from joinless.engine.fit import fit
 
@@ -119,8 +139,11 @@ class Engine:
         left_out = {*(() if rivals else RIVALRY), *(() if confirmed else CONFIRMED)}
         names = [name for name in _names(schema) if name not in left_out]
         columns = [_names(schema).index(name) for name in names]
-        evidence = _evidence(_comparer(schema, rows), rows, matches)[:, columns]
+        everything = _evidence(_comparer(schema, rows), rows, matches)
+        evidence = everything[:, columns]
         groups: Sequence[Any] = options.pop("groups", range(len(pairs)))
+        once = rows.distinct()
+        known = _linked(schema, everything[once])
         if confirmed:
             unaware = evidence.copy()
             unaware[:, [names.index(name) for name in CONFIRMED]] = np.nan
@@ -129,14 +152,35 @@ class Engine:
         model, held_out = fit(evidence, labels, names, groups=groups, **options)
         if one_to_one is None:
             one_to_one = _repeated(matches) <= _FEW
-        policy = (
-            Policy.for_f1(held_out, labels, one_to_one=one_to_one)
-            if precision is None
-            else Policy.for_precision(
-                held_out, labels, precision, one_to_one=one_to_one
+
+        def choose(chances: Doubles, truth: Any) -> Policy:
+            if precision is None:
+                return Policy.for_f1(chances, truth, one_to_one=one_to_one)
+            return Policy.for_precision(
+                chances, truth, precision, one_to_one=one_to_one
             )
+
+        policy = choose(held_out, labels)
+        if reader is None:
+            return cls(schema, model, policy)
+        # The same two states of knowledge the first look learned from.
+        nothing = np.zeros_like(known)
+        views = (
+            [(held_out[once], known), (held_out[len(pairs) + once], nothing)]
+            if confirmed
+            else [(held_out[once], nothing)]
         )
-        return cls(schema, model, policy)
+        second = learn(
+            rows.places()[once],
+            views,
+            np.asarray(labels)[once],
+            np.asarray(groups)[once].tolist(),
+            lambda wanted: _margins(reader, [pairs[once[i]] for i in wanted]),
+            choose,
+            band=read_band,
+            reads=reads,
+        )
+        return cls(schema, model, policy, second)
 
     def score_pairs(
         self,
@@ -144,6 +188,7 @@ class Engine:
         background: Iterable[Row] | Comparer = (),
         *,
         confirmed: Iterable[tuple[str, str]] = (),
+        reader: Reader | None = None,
     ) -> list[Link]:
         """Judge the pairs given, together, and answer in their order.
 
@@ -151,8 +196,10 @@ class Engine:
         pass every candidate at once. For only a few pairs, give ``background``, rows of the
         right-hand list, so that common words are seen to be common. To ask often, count that
         list once: ``Comparer(engine.schema, (), rows)`` can be passed as the background, and
-        the pairs themselves are then not counted. ``confirmed`` is as for :meth:`link`.
+        the pairs themselves are then not counted. ``confirmed`` and ``reader`` are as for
+        :meth:`link`.
         """
+        policy = self._policy(reader)
         if not pairs:
             return []
         rows = _Rows(pairs)
@@ -160,15 +207,31 @@ class Engine:
             background = _comparer(self.schema, rows, background)
         elif background.schema != self.schema:
             raise ValueError("the background was prepared under another schema")
-        evidence = _evidence(background, rows, self._heeded(confirmed))
-        evidence = evidence[:, self._columns]
-        chances = self.model.probability(evidence).tolist()
-        place = {key: i for i, key in enumerate(rows.keys)}
-        scored = {key: ScoredPair(*key, chances[i]) for key, i in place.items()}
-        verdicts = self._judge([*scored.values()])
+        everything = _evidence(background, rows, self._heeded(confirmed))
+        evidence = everything[:, self._columns]
+        once = rows.distinct()
+        chances, margins = self._look_again(
+            reader,
+            rows.places()[once],
+            self.model.probability(evidence[once]),
+            _linked(self.schema, everything[once]),
+            lambda i: pairs[once[i]],
+        )
+        place = {rows.keys[i]: at for at, i in enumerate(once.tolist())}
+        scored = {
+            (left, right): ScoredPair(left, right, float(chances[at]))
+            for (left, right), at in place.items()
+        }
+        verdicts = self._judge([*scored.values()], policy)
         return [
-            self._link(scored[key], verdicts[scored[key]], evidence[place[key]])
-            for key in rows.keys
+            self._link(
+                scored[key],
+                verdicts[scored[key]],
+                evidence[i],
+                margins[place[key]],
+                first_look_only=reader is None and self.second is not None,
+            )
+            for i, key in enumerate(rows.keys)
         ]
 
     def link(
@@ -178,6 +241,7 @@ class Engine:
         *,
         limit: int = 20,
         confirmed: Iterable[tuple[str, str]] = (),
+        reader: Reader | None = None,
     ) -> Iterator[Link]:
         """Yield every pair at least as likely as the policy's ``unsure_from``.
 
@@ -187,7 +251,11 @@ class Engine:
         ``confirmed`` holds the identifiers, left then right, of links a person has already
         accepted. Each counts against any other link for its records, so give every one there
         is, not only the new ones. A policy that is not one to one ignores them.
+
+        ``reader`` is the one the engine was fitted with. Without it the engine answers from
+        its first look alone, and the reason says so.
         """
+        policy = self._policy(reader)
         with (
             tempfile.TemporaryDirectory(prefix="joinless-") as scratch,
             closing(_Table(left, "left")) as ours,
@@ -214,31 +282,82 @@ class Engine:
             for places, evidence in _compare(comparer, links, ours, theirs, candidates):
                 compared.add(places, evidence)
 
-            place: dict[ScoredPair, int] = {}
+            # Pairs below this are neither reported nor worth a second look.
+            floor = policy.unsure_from
+            if reader is not None and self.second is not None:
+                floor = min(floor, self.second.band[0])
+            found: list[tuple[Ints, Ints, Doubles, Flags]] = []
             for start, places, evidence in compared.batches():
                 chances = self.model.probability(evidence[:, self._columns])
-                for i in np.flatnonzero(chances >= self.policy.unsure_from).tolist():
-                    pair = ScoredPair(
-                        ours.at(places[i, 0]),
-                        theirs.at(places[i, 1]),
-                        float(chances[i]),
-                    )
-                    place[pair] = start + i
-            verdicts = self._judge([*place])
+                near = np.flatnonzero(chances >= floor)
+                linked = _linked(self.schema, evidence[near])
+                found.append((start + near, places[near], chances[near], linked))
+            if not found:
+                return
+            at, places, chances, known = map(np.concatenate, zip(*found, strict=True))
+            chances, margins = self._look_again(
+                reader,
+                places,
+                chances,
+                known,
+                lambda i: (ours.row(places[i, 0]), theirs.row(places[i, 1])),
+            )
+            place = {
+                ScoredPair(
+                    ours.at(places[i, 0]), theirs.at(places[i, 1]), float(chances[i])
+                ): i
+                for i in np.flatnonzero(chances >= policy.unsure_from)
+            }
+            verdicts = self._judge([*place], policy)
             for pair, i in place.items():
-                yield self._link(pair, verdicts[pair], compared.one(i)[self._columns])
+                shown = compared.one(at[i])[self._columns]
+                yield self._link(
+                    pair,
+                    verdicts[pair],
+                    shown,
+                    margins[i],
+                    first_look_only=reader is None and self.second is not None,
+                )
+
+    def _policy(self, reader: Reader | None) -> Policy:
+        if reader is None:
+            return self.policy
+        if self.second is None:
+            raise ValueError(
+                "this engine was fitted without a reader, so it has not learned how far "
+                "to trust one: give the reader to Engine.fit first"
+            )
+        return self.second.policy
+
+    def _look_again(
+        self,
+        reader: Reader | None,
+        places: Ints,
+        chances: Doubles,
+        known: Flags,
+        pair: Callable[[int], Pair],
+    ) -> tuple[Doubles, Doubles]:
+        """The final probabilities, and what the reader said: NaN where it was not asked."""
+        margins = np.full(len(chances), np.nan)
+        if reader is None or self.second is None:
+            return chances, margins
+        wanted = np.flatnonzero(self.second.wants(places, chances))
+        margins[wanted] = _margins(reader, map(pair, wanted.tolist()))
+        return self.second.probability(places, chances, margins, known), margins
 
     def _heeded(
         self, confirmed: Iterable[tuple[str, str]]
     ) -> Iterable[tuple[str, str]]:
         return confirmed if self.policy.one_to_one else ()
 
-    def _judge(self, scored: Sequence[ScoredPair]) -> dict[ScoredPair, Verdict]:
-        decide = self.policy.decide
+    def _judge(
+        self, scored: Sequence[ScoredPair], policy: Policy
+    ) -> dict[ScoredPair, Verdict]:
+        decide = policy.decide
         verdicts = {pair: decide(pair.probability) for pair in scored}
-        if self.policy.one_to_one:
+        if policy.one_to_one:
             kept, dropped = assign(
-                pair for pair in scored if pair.probability >= self.policy.unsure_from
+                pair for pair in scored if pair.probability >= policy.unsure_from
             )
             rival: dict[ScoredPair, float] = {}
             for pair, winner in dropped:
@@ -250,21 +369,36 @@ class Engine:
                 verdicts[pair] = decide(pair.probability, rival.get(pair))
         return verdicts
 
-    def _link(self, pair: ScoredPair, verdict: Verdict, evidence: Floats) -> Link:
+    def _link(
+        self,
+        pair: ScoredPair,
+        verdict: Verdict,
+        evidence: Floats,
+        margin: float,
+        *,
+        first_look_only: bool,
+    ) -> Link:
+        names = (*self.model.names, READER)
+        values = (*evidence.tolist(), float(margin))
         shown = {
             name: value
-            for name, value in zip(self.model.names, evidence.tolist(), strict=True)
+            for name, value in zip(names, values, strict=True)
             if not math.isnan(value)
         }
-        return Link(pair.left, pair.right, pair.probability, *verdict, shown)
+        decision, reason = verdict
+        if first_look_only:
+            reason += "; judged without the reader this engine was fitted with"
+        return Link(pair.left, pair.right, pair.probability, decision, reason, shown)
 
     def save(self, path: Path) -> None:
-        document = {
+        document: dict[str, Any] = {
             "schema": SCHEMA,
             "fields": [asdict(field) for field in self.schema.fields],
             "policy": asdict(self.policy),
             "model": self.model.to_json(),
         }
+        if self.second is not None:
+            document["second"] = asdict(self.second)
         path.write_text(json.dumps(document), encoding="utf-8")
 
     @classmethod
@@ -283,6 +417,9 @@ class Engine:
                 Schema(tuple(fields)),
                 TreeModel.from_json(document["model"]),
                 Policy(**document["policy"]),
+                SecondLook.from_json(document["second"])
+                if "second" in document
+                else None,
             )
         except UnusableModel:
             raise
@@ -319,9 +456,43 @@ class _Rows:
                     )
             self.keys.append((left.id, right.id))
 
+    def places(self) -> Ints:
+        """Which record of each list a pair is about, counted from 0."""
+        lefts, rights = (
+            {key: i for i, key in enumerate(side)} for side in (self.left, self.right)
+        )
+        return np.array([(lefts[a], rights[b]) for a, b in self.keys], dtype=np.int64)
+
+    def distinct(self) -> Ints:
+        """Where each pair is first named. Given twice, it must not be its own rival."""
+        first: dict[tuple[str, str], int] = {}
+        for i, key in enumerate(self.keys):
+            first.setdefault(key, i)
+        return np.array([*first.values()], dtype=np.int64)
+
 
 def _names(schema: Schema) -> tuple[str, ...]:
     return evidence_names(schema) + CONFIRMED + RIVALRY
+
+
+def _linked(schema: Schema, everything: Floats) -> Flags:
+    """Whether each record of a pair has another confirmed link."""
+    at = _names(schema).index(CONFIRMED[0])
+    return np.asarray(everything[:, at : at + len(CONFIRMED)] > 0)
+
+
+def _margins(reader: Reader, pairs: Iterable[Pair]) -> list[float]:
+    """Asked a batch at a time, so that the rows need not all be in memory."""
+    waiting = iter(pairs)
+    margins: list[float] = []
+    while batch := [*islice(waiting, _BATCH)]:
+        answers = reader.margins(batch)
+        if len(answers) != len(batch):
+            raise ValueError(
+                f"the reader was asked about {len(batch)} pairs and answered {len(answers)}"
+            )
+        margins += answers
+    return margins
 
 
 def _comparer(schema: Schema, rows: _Rows, background: Iterable[Row] = ()) -> Comparer:
@@ -335,11 +506,8 @@ def _evidence(
     ours = {key: comparer.left(row) for key, row in rows.left.items()}
     theirs = {key: comparer.right(row) for key, row in rows.right.items()}
     evidence = comparer.evidence((ours[a], theirs[b]) for a, b in rows.keys)
-    lefts, rights = ({key: i for i, key in enumerate(side)} for side in (ours, theirs))
-    places = np.array([(lefts[a], rights[b]) for a, b in rows.keys], dtype=np.int64)
+    places, once = rows.places(), rows.distinct()
     ranked = evidence[:, _RANKED_AT]
-    # A pair given twice must not become its own rival.
-    once = np.unique(places, axis=0, return_index=True)[1]
     columns = [evidence, Confirmed(confirmed).evidence(rows.keys)]
     for side, records in enumerate((ours, theirs)):
         rivals = Rivals(len(records))
@@ -444,8 +612,13 @@ class _Table:
         return place, Row(key, json.loads(fields))
 
     def at(self, place: int) -> str:
-        found = self._db.execute("SELECT id FROM rows WHERE place = ?", (int(place),))
-        return str(found.fetchone()[0])
+        return self.row(place).id
+
+    def row(self, place: int) -> Row:
+        key, fields = self._db.execute(
+            "SELECT id, fields FROM rows WHERE place = ?", (int(place),)
+        ).fetchone()
+        return Row(key, json.loads(fields))
 
 
 class _Compared:
