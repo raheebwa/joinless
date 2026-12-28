@@ -103,10 +103,10 @@ _CODES = re.compile(
 def scrub(record: Record) -> dict[str, str]:
     """The fields without anything shaped like an identifier both lists could hold."""
     cleaned = {name: _CODES.sub(" ", text) for name, text in record.fields.items()}
-    if record.shared_id:
-        own = re.compile(
-            rf"(?<!\w)0*{re.escape(record.shared_id.lstrip('0'))}(?!\w)", re.IGNORECASE
-        )
+    bare = (record.shared_id or "").lstrip("0")
+    # Building a pattern costs more than everything else here, and few texts need it.
+    if bare and any(bare.lower() in text.lower() for text in cleaned.values()):
+        own = re.compile(rf"(?<!\w)0*{re.escape(bare)}(?!\w)", re.IGNORECASE)
         cleaned = {name: own.sub(" ", text) for name, text in cleaned.items()}
     return {name: " ".join(text.split()) for name, text in cleaned.items()}
 

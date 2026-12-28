@@ -233,6 +233,7 @@ def food_data_central(web: Web, since: date, left: list[Record]) -> Iterator[Rec
 _STREET = ("RegAddress.CareOf", "RegAddress.AddressLine1", "RegAddress.AddressLine2")
 _FORMER = tuple(f"PreviousName_{n}.CompanyName" for n in range(1, 11))
 _PLACE = ("RegAddress.PostTown", "RegAddress.PostCode", "RegAddress.Country")
+_RENAMED = tuple(f"PreviousName_{n}.CONDATE" for n in range(1, 11))
 _REGISTER = (
     "CompanyName",
     "CompanyNumber",
@@ -240,6 +241,7 @@ _REGISTER = (
     *_STREET,
     *_PLACE,
     *_FORMER,
+    *_RENAMED,
 )
 _COMPANY = re.compile(r"\d{8}|(?:SC|NI|OC|SO|NC|R0|FC|IP|SP|RS|LP|SL|NL)\d{6}")
 _FIRST_WORD = re.compile(r"(?:the\s+)?[^a-z0-9]*([a-z0-9]+)")
@@ -251,10 +253,11 @@ def company_number(text: str) -> str | None:
     return number if _COMPANY.fullmatch(number) else None
 
 
-def find_a_tender(web: Web, since: date) -> Iterator[Record]:
+def find_a_tender(web: Web, since: date, until: date | None = None) -> Iterator[Record]:
     """Suppliers named in United Kingdom contract awards published since the date."""
     site = "https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages"
-    url: str | None = f"{site}?updatedFrom={since}T00:00:00&stages=award&limit=100"
+    end = f"&updatedTo={until}T23:59:59" if until else ""
+    url: str | None = f"{site}?updatedFrom={since}T00:00:00{end}&stages=award&limit=100"
     found: dict[str, Record] = {}
     while url:
         package = json.loads(web.get(url))
@@ -323,7 +326,10 @@ def companies_house(web: Web, since: date, left: list[Record]) -> Iterator[Recor
                 "country": _text(row["RegAddress.Country"]),
             },
             number,
-            "-".join(reversed(row["IncorporationDate"].split("/"))),
+            max(
+                "-".join(reversed(row[part].split("/")))
+                for part in ("IncorporationDate", *_RENAMED)
+            ),
         )
 
 
@@ -337,11 +343,13 @@ def doi(text: str) -> str | None:
     return match[0].rstrip(".").lower() if match else None
 
 
-def arxiv(web: Web, since: date) -> Iterator[Record]:
+def arxiv(web: Web, since: date, until: date | None = None) -> Iterator[Record]:
     """Every arXiv record added or changed since the date."""
     site = "https://oaipmh.arxiv.org/oai?verb=ListRecords&"
     ns = "{http://arxiv.org/OAI/arXiv/}"
     url: str | None = f"{site}metadataPrefix=arXiv&from={since}"
+    if until:
+        url = f"{url}&until={until}"
     while url:
         tree = ElementTree.fromstring(web.get(url))
         for item in tree.iter(f"{ns}arXiv"):
@@ -369,18 +377,26 @@ def arxiv(web: Web, since: date) -> Iterator[Record]:
         url = f"{site}resumptionToken={quote(token)}" if token else None
 
 
-def crossref(web: Web, since: date, left: list[Record]) -> Iterator[Record]:
+def crossref(
+    web: Web,
+    since: date,
+    left: list[Record],
+    until: date | None = None,
+    named_since: date | None = None,
+) -> Iterator[Record]:
     """Articles registered since the date in every journal the arXiv authors name a DOI from.
 
-    Taking whole journals puts each match among its natural neighbours.
+    Taking whole journals puts each match among its natural neighbours. ``until`` also keeps
+    out what was changed later, and ``named_since`` lets the named articles be older.
     """
     fields = "DOI,title,subtitle,author,container-title,published,created,ISSN"
     api = f"https://api.crossref.org/works?rows=1000&select={fields}&filter="
-    fresh = f"from-created-date:{since}"
+    end = f",until-created-date:{until},until-update-date:{until}" if until else ""
     found: dict[str, dict[str, Any]] = {}
 
-    def ask(name: str, values: Iterable[str]) -> None:
-        query = ",".join([fresh, *(f"{name}:{quote(v, safe='/')}" for v in values)])
+    def ask(start: date, name: str, values: Iterable[str]) -> None:
+        created = f"from-created-date:{start}{end}"
+        query = ",".join([created, *(f"{name}:{quote(v, safe='/')}" for v in values)])
         cursor = "*"
         while True:
             url = f"{api}{query}&cursor={quote(cursor)}"
@@ -392,12 +408,12 @@ def crossref(web: Web, since: date, left: list[Record]) -> Iterator[Record]:
 
     named = sorted({r.shared_id for r in left if r.shared_id})
     for at in range(0, len(named), 60):
-        ask("doi", named[at : at + 60])
+        ask(named_since or since, "doi", named[at : at + 60])
     journals = sorted(
         {issn for item in found.values() for issn in item.get("ISSN", [])}
     )
     for at in range(0, len(journals), 40):
-        ask("issn", journals[at : at + 40])
+        ask(since, "issn", journals[at : at + 40])
     for identifier, item in found.items():
         if not item.get("title"):
             continue

@@ -201,6 +201,7 @@ def test_the_register_is_cut_to_companies_that_share_something_with_a_supplier(
             "CompanyNumber": number,
             "RegAddress.PostCode": postcode,
             "PreviousName_1.CompanyName": former,
+            "PreviousName_1.CONDATE": "05/04/2029" if former else "",
             "IncorporationDate": "03/02/2001",
         }
         return ",".join(cells.values())
@@ -228,7 +229,7 @@ def test_the_register_is_cut_to_companies_that_share_something_with_a_supplier(
     records = list(sources.companies_house(web, SINCE, left))
     assert [r.shared_id for r in records] == ["00000001", "00000002", "01234567"]
     assert records[2].fields["former names"] == "QUILLO LTD"
-    assert records[2].dated == "2001-02-03"
+    assert [r.dated for r in records] == ["2001-02-03", "2001-02-03", "2029-04-05"]
 
 
 def oai(token: str, *papers: str) -> bytes:
