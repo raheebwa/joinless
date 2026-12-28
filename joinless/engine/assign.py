@@ -22,8 +22,8 @@ from typing import NamedTuple
 
 from joinless.engine.types import ScoredPair
 
-# A pair less likely than this is only kept where nothing else wants its records.
-_FLOOR = math.exp(-5)
+# In one list, a pair less likely than this is kept only where nothing else wants its records.
+FLOOR = math.exp(-5)
 # Steps, and length, a search for a better matching may take from one record. Without them
 # the answer would be exact, and on real candidates neither comes near being reached.
 MOST_STEPS = 1000
@@ -167,7 +167,7 @@ def _matched(group: Sequence[ScoredPair]) -> list[ScoredPair]:
     """
     near: dict[str, dict[str, float]] = {}
     for pair in group:
-        worth = math.log(max(pair.probability, _FLOOR) / _FLOOR)
+        worth = math.log(max(pair.probability, FLOOR) / FLOOR)
         if worth > 0:
             near.setdefault(pair.left, {}).setdefault(pair.right, worth)
             near.setdefault(pair.right, {}).setdefault(pair.left, worth)

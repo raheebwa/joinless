@@ -29,8 +29,9 @@ from joinless.engine.compare import (
     Schema,
 )
 from joinless.engine.decide import Policy
-from joinless.engine.model import UnusableModel
+from joinless.engine.model import Calibration, Tree, TreeModel, UnusableModel
 from joinless.engine.pipeline import Engine, Pair
+from joinless.engine.reading import Watched
 from joinless.engine.second import READER
 from joinless.engine.types import Decision, Link, Row
 
@@ -339,7 +340,7 @@ def vague_pairs() -> tuple[list[Pair], list[int]]:
 
 @pytest.fixture(scope="module")
 def reading(vague_pairs: tuple[list[Pair], list[int]]) -> Engine:
-    return Engine.fit(*vague_pairs, reader=Oracle(), **QUICK)
+    return Engine.fit(*vague_pairs, reader=Oracle(), question="product", **QUICK)
 
 
 def right_answers(links: Iterator[Link]) -> tuple[int, int]:
@@ -452,11 +453,28 @@ def test_confirmed_links_count_in_the_second_look_too(reading: Engine) -> None:
 def test_an_engine_may_learn_from_a_reader_without_confirmed_links(
     vague_pairs: tuple[list[Pair], list[int]],
 ) -> None:
-    engine = Engine.fit(*vague_pairs, reader=Oracle(), confirmed=False, **QUICK)
+    # Watched, so that the pairs are asked for a slice at a time.
+    reader = Watched(Oracle().margins, lambda _: None)
+    engine = Engine.fit(*vague_pairs, reader=reader, confirmed=False, **QUICK)
     left, right = vague(20, seed=26)
     pair = [(left[1], right[1])]
     told = engine.score_pairs(pair, right, confirmed=[("L1", "R7")], reader=Oracle())
     assert told == engine.score_pairs(pair, right, reader=Oracle())
+
+
+def test_a_reader_is_not_called_when_nothing_is_in_doubt(reading: Engine) -> None:
+    assert reading.second is not None
+    sure = Engine(
+        reading.schema,
+        reading.model,
+        reading.policy,
+        replace(reading.second, band=(0.0, 1e-9)),
+    )
+    left, right = vague(5, seed=25)
+    reader = Oracle()
+    links = sure.score_pairs(_all(left, right), reader=reader)
+    assert not reader.asked
+    assert not any(READER in k.evidence for k in links)
 
 
 def test_a_reader_that_skips_a_pair_is_refused(reading: Engine) -> None:
@@ -526,6 +544,51 @@ def test_one_list_is_linked_with_itself(one_list: Engine) -> None:
     # One to one: a record is in one match, whichever side it stands on.
     used = [record for k in matches for record in (k.left, k.right)]
     assert len(set(used)) == len(used)
+
+
+def test_within_one_list_the_threshold_counts_only_pairs_that_get_their_record(
+    one_list: Engine,
+) -> None:
+    pairs, labels = within(copies(120, seed=31), seed=31)
+    many = Engine.fit(pairs, labels, one_list=True, one_to_one=False, **QUICK)
+    # Most wrong pairs lose their record to the right one, so a lower bar will do.
+    assert one_list.policy.match_at < many.policy.match_at
+    strict = Engine.fit(pairs, labels, one_list=True, precision=0.95, **QUICK)
+    matches = [
+        k for k in strict.link(copies(100, seed=32)) if k.decision is Decision.MATCH
+    ]
+    assert sum(same(k.left, k.right) for k in matches) / len(matches) > 0.9
+    assert strict.policy.unsure_from > 0
+
+
+def test_pairs_too_unlikely_to_report_still_have_a_say_in_one_list() -> None:
+    model = TreeModel(
+        ["title: same words in any order"],
+        [
+            Tree(
+                feature=[0, 0],
+                threshold=[40.0, 90.0],
+                nan_left=[True, True],
+                left=[~0, ~1],
+                right=[1, ~2],
+                value=[0.0, 0.1, 0.5],
+            )
+        ],
+        Calibration([0.0, 1.0], [0.0, 1.0]),
+    )
+    schema = Schema((Field("name", "name", Role.TITLE),), one_list=True)
+    engine = Engine(schema, model, Policy(0.3, 0.3))
+    names = {"a": "kettle lamp", "b": "lamp kettle", "c": "kettle xx", "d": "lamp yy"}
+    rows = {key: Row(key, {"name": name}) for key, name in names.items()}
+    # Two unlikely partners together outweigh one that is even, but only it is reported.
+    (link,) = engine.link(rows.values())
+    assert (link.left, link.right, link.decision) == ("a", "b", Decision.UNSURE)
+    assert "fit better elsewhere" in link.reason
+    scored = engine.score_pairs([*combinations(rows.values(), 2)])
+    assert scored[0].decision is Decision.UNSURE
+    assert {k.decision for k in scored[1:]} == {Decision.NO_MATCH}
+    (alone,) = engine.link([rows["a"], rows["b"]])
+    assert alone.decision is Decision.MATCH
 
 
 def test_copies_beyond_two_are_all_linked_if_the_labels_were() -> None:
@@ -674,6 +737,8 @@ def test_a_saved_second_look_reads_the_same(reading: Engine, tmp_path: Path) -> 
     reading.save(path)
     loaded = Engine.load(path)
     assert loaded.second == reading.second
+    assert loaded.second is not None
+    assert loaded.second.question == "product"
     left, right = vague(30, seed=10)
     assert list(loaded.link(left, right, reader=Oracle())) == list(
         reading.link(left, right, reader=Oracle())

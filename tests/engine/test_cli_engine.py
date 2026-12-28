@@ -13,6 +13,7 @@ import threading
 import urllib.request
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -20,6 +21,8 @@ pytest.importorskip("numpy")
 pytest.importorskip("lightgbm")
 
 from joinless.cli import main
+from joinless.engine import deep
+from joinless.engine.types import Row
 
 MAKERS = ("Quillon", "Marrowick", "Zephyrine", "Tanbrook", "Orlesby")
 THINGS = ("kettle", "lamp", "radio", "heater", "speaker", "scale", "mixer", "clock")
@@ -128,6 +131,72 @@ def test_link_says_how_many_lists_the_model_was_fitted_on(
     assert "fitted with --one-list: give one list" in capsys.readouterr().err
     assert main(["link", rows, "--model", str(lists / "model.json"), *end]) == 1
     assert "give the second list" in capsys.readouterr().err
+
+
+class FakeReader:
+    """Knows the right answer from the identifiers, whatever it is asked."""
+
+    questions: ClassVar[list[object]] = []
+
+    def __init__(self, path: Path) -> None:
+        if not path.exists():
+            raise FileNotFoundError(f"no such file: {path}")
+
+    def margins(
+        self, pairs: Sequence[tuple[Row, Row]], *, question: object
+    ) -> list[float]:
+        self.questions.append(question)
+        return [4.0 if a.id[1:] == b.id[1:] else -4.0 for a, b in pairs]
+
+
+@pytest.fixture
+def reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(deep, "Reader", FakeReader)
+    monkeypatch.setattr(FakeReader, "questions", [])
+    file = tmp_path / "reader.safetensors"
+    file.touch()
+    return file
+
+
+def test_a_model_fitted_with_a_reader_is_linked_with_it(
+    lists: Path, tmp_path: Path, reader: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model, out = str(tmp_path / "model.json"), str(tmp_path / "links.csv")
+    fit = ["fit", str(lists / "pairs.csv"), "-o", model, "--reader", str(reader)]
+
+    assert main([*fit, "--question", "party"]) == 0
+    said = capsys.readouterr()
+    assert "with a reader asked the party question" in said.out
+    assert "pairs to read" in said.err
+
+    link = ["link", str(lists / "left.csv"), str(lists / "right.csv")]
+    link += ["--model", model, "-o", out]
+    assert main([*link, "--reader", str(reader)]) == 0
+    assert "pairs to read" in capsys.readouterr().err
+    # Nobody has to remember the question: it is asked again as the model was fitted.
+    assert set(FakeReader.questions) == {deep.PARTY}
+
+    assert main(link) == 0
+    assert "without --reader it answers from its first look" in capsys.readouterr().err
+
+
+def test_a_reader_is_refused_where_it_cannot_be_used(
+    lists: Path, tmp_path: Path, reader: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = ["-o", str(tmp_path / "out.csv")]
+    plain = ["link", str(lists / "left.csv"), str(lists / "right.csv"), *out]
+    plain += ["--model", str(lists / "model.json"), "--reader", str(reader)]
+    for argv, why in (
+        (plain, "fitted without a reader"),
+        (
+            ["fit", str(lists / "pairs.csv"), "--question", "paper", *out],
+            "--reader too",
+        ),
+        (["serve", "--reader", str(reader)], "a reader needs the model"),
+        (["fit", str(lists / "pairs.csv"), "--reader", "gone", *out], "no such file"),
+    ):
+        assert main(argv) == 1
+        assert why in capsys.readouterr().err
 
 
 def test_screen_shows_who_the_party_may_be_and_why(

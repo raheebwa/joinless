@@ -89,6 +89,10 @@ record with itself. Three copies of one customer are three links: nothing groups
 record has at most one double, the answer is one to one, as above. A model fitted this way takes
 one list and any other takes two; `link` refuses the wrong number.
 
+Label every likely pair of the records you choose, not a scattering of pairs. When the answer is one
+to one, the threshold is set on the pairs that win their records, and a record whose true double is
+missing from the labels makes a wrong pair win.
+
 **Screen a name.** Download the lists yourself; nothing here fetches them:
 
 ```sh
@@ -118,7 +122,7 @@ clearance.
 
 `joinless.engine.deep` reads two records the way a person would and says how strongly it leans to
 them being the same: one number per pair, above zero for the same entity, below for different ones.
-It is optional and used from Python; no command above needs it or loads it.
+It is optional: no command loads it unless given `--reader`.
 
 It runs a published language model of 4 billion parameters,
 [`perplexity-ai/pplx-decider-flash-v1.3`](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3)
@@ -148,6 +152,34 @@ python -m joinless.engine.deep.prepare checkpoint reader.safetensors
 ```
 
 The one file it writes is all another machine needs, besides the install.
+
+Give that file to `fit`, and then to every command that uses the model:
+
+```sh
+joinless fit pairs.csv -o model.json --reader reader.safetensors --question party
+joinless link customers.csv suppliers.csv --model model.json --reader reader.safetensors -o links.csv
+joinless serve --model model.json --reader reader.safetensors --list suppliers.csv
+```
+
+It reads only the pairs the model is in doubt about, at most the 4 likeliest for each record of the
+left list (for either record of a pair, within one list). That is still about one pair a second, so
+`fit` and `link` say on stderr how far they are:
+
+```text
+2263 pairs to read
+read 32 of 2263 pairs, 37 min left
+```
+
+`--question` says what it is asked: whether two records are the same `product` (the default),
+`paper` (a publication) or `party` (a person or an organisation: use it for customers and
+suppliers). The model remembers the question, so `link` and `serve` have no such option. `party`
+has not been measured on any labelled list.
+
+A model fitted with a reader also works without it, less well: it then answers from its first look
+and says so, on stderr and in the reason of each link. A model fitted without one refuses a reader.
+On a server, a request waits for its pairs to be read.
+
+From Python, the reader is used like this:
 
 ```python
 from joinless.engine.deep import PAPER, Reader

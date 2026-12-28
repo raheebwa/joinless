@@ -47,6 +47,15 @@ PAPER = Question(
     "No, different publications (or a different edition, journal versus conference version)",
     "Yes, the same publication",
 )
+PARTY = Question(
+    "Record",
+    "Do the two records refer to the same person or organisation?",
+    "No, different people or organisations (or a relative, a namesake, another company of "
+    "the same group)",
+    "Yes, the same person or organisation",
+)
+
+QUESTIONS = {"product": PRODUCT, "paper": PAPER, "party": PARTY}
 
 
 def prompt(left: Row, right: Row, question: Question) -> str:

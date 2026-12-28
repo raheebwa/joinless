@@ -46,7 +46,7 @@ class Reader(Protocol):
     def margins(self, pairs: Sequence[tuple[Row, Row]], /) -> Sequence[float]:
         """Log-odds, one per pair and in order: not calibrated, but always on one scale.
 
-        NaN stands for a pair that could not be read.
+        All pairs come in one call, with rows fetched as they are looked at. NaN stands for a pair that could not be read.
         """
 
 
@@ -66,6 +66,7 @@ class SecondLook:
     policy: Policy
     band: tuple[float, float]
     reads: int
+    question: str = ""  # a name for what the reader was asked, to ask the same again
 
     def __post_init__(self) -> None:
         if len(self.weights) != len(EVIDENCE) + 1 or not all(
@@ -81,6 +82,7 @@ class SecondLook:
             Policy(**found["policy"]),
             tuple(found["band"]),
             found["reads"],
+            found["question"],
         )
 
     def wants(self, places: Ints, chances: Doubles, *, one_list: bool) -> Flags:
@@ -109,6 +111,7 @@ def learn(
     band: tuple[float, float],
     reads: int,
     one_list: bool,
+    question: str = "",
 ) -> SecondLook:
     """Fit the weights and choose the policy, each on answers given without the pair's label.
 
@@ -136,7 +139,9 @@ def learn(
         truth[counted],
         groups=np.concatenate([np.asarray(groups)] * len(views))[counted],
     )
-    return SecondLook(tuple(weights.tolist()), choose(held_out, truth), band, reads)
+    return SecondLook(
+        tuple(weights.tolist()), choose(held_out, truth), band, reads, question
+    )
 
 
 def evidence(places: Ints, chances: Doubles, margins: Doubles, known: Flags) -> Doubles:

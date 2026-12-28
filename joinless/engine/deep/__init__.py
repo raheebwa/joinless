@@ -7,7 +7,7 @@ Optional in every sense (ADR-0014, ADR-0018): it needs the extra ``deep`` and a 
 
 from __future__ import annotations
 
-from joinless.engine.deep.prompt import PAPER, PRODUCT, Question
+from joinless.engine.deep.prompt import PAPER, PARTY, PRODUCT, QUESTIONS, Question
 from joinless.engine.deep.reader import Reader
 
-__all__ = ["PAPER", "PRODUCT", "Question", "Reader"]
+__all__ = ["PAPER", "PARTY", "PRODUCT", "QUESTIONS", "Question", "Reader"]

@@ -48,6 +48,12 @@ class Policy:
         if rival is not None:
             # A displaced pair can still be the likelier one, because the assignment weighs
             # every record at once. That is a conflict to look at, not a refusal.
+            if displaced and rival < probability:
+                return Verdict(
+                    Decision.UNSURE,
+                    f"{likely}, but its records fit better elsewhere, once every record "
+                    "of the list is given its own partner",
+                )
             lead = rival - probability if displaced else probability - rival
             if lead <= self.margin:
                 return Verdict(

@@ -27,6 +27,7 @@ from joinless.engine.files import BadRow, cells_of, parse_json, row_of
 from joinless.engine.index import Index
 from joinless.engine.pipeline import Engine
 from joinless.engine.sanctions import Hit, Kind, ListedParty, Party, Screener
+from joinless.engine.second import Reader
 from joinless.engine.types import Link, Row
 
 LOCAL = "127.0.0.1"
@@ -50,36 +51,39 @@ class Service:
         engine: Engine | None = None,
         rows: Iterable[Row] | None = None,
         listed: Sequence[ListedParty] = (),
+        reader: Reader | None = None,
     ) -> None:
         self.endpoints: dict[str, Endpoint] = {}
         if engine:
-            self.endpoints["/link"] = _linking(engine)
+            self.endpoints["/link"] = _linking(engine, reader)
         if rows is not None:
             if engine is None:
                 raise ValueError("a list to match against needs a model")
-            self.endpoints["/match"] = _matching(engine, list(rows))
+            self.endpoints["/match"] = _matching(engine, list(rows), reader)
         if listed:
             self.endpoints["/screen"] = _screening(Screener(listed))
         if not self.endpoints:
             raise ValueError("nothing to serve: give a model or a sanctions list")
 
 
-def _linking(engine: Engine) -> Endpoint:
+def _linking(engine: Engine, reader: Reader | None) -> Endpoint:
     sides = ("left",) if engine.schema.one_list else ("left", "right")
 
     def link(document: Any) -> Any:
         _check_fields(document, required=sides)
         lists = [_rows(document[side], side) for side in sides]
-        return {"links": [asdict(found) for found in engine.link(*lists)]}
+        links = engine.link(*lists, reader=reader)
+        return {"links": [asdict(found) for found in links]}
 
     return link
 
 
-def _matching(engine: Engine, stock: list[Row]) -> Endpoint:
+def _matching(engine: Engine, stock: list[Row], reader: Reader | None) -> Endpoint:
     if not stock:
         raise ValueError("the list to match against holds no rows")
     index = Index.build(stock)
     by_id = {row.id: row for row in stock}
+    unsure_from = engine.policy_for(reader).unsure_from
     background = stock[:: len(stock) // _BACKGROUND + 1]
 
     def match(document: Any) -> Any:
@@ -87,8 +91,9 @@ def _matching(engine: Engine, stock: list[Row]) -> Endpoint:
         near = [by_id[found.id] for found in index.candidates(row, _CANDIDATES)]
         if engine.schema.one_list:  # where the same identifier is the same record
             near = [other for other in near if other.id != row.id]
-        links = engine.score_pairs([(row, other) for other in near], background)
-        likely = [x for x in links if x.probability >= engine.policy.unsure_from]
+        pairs = [(row, other) for other in near]
+        links = engine.score_pairs(pairs, background, reader=reader)
+        likely = [x for x in links if x.probability >= unsure_from]
         likely.sort(key=_probability, reverse=True)
         return {"links": [asdict(found) for found in likely]}
 

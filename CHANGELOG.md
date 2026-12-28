@@ -22,6 +22,7 @@ warns nobody.
 - `joinless.engine.deep`, with the extra `deep`: a frozen, openly licensed model that reads
   doubtful pairs on the user's own processor, and `Engine.fit(..., reader=)`, which weighs
   what it says with the rest. Optional; nothing is trained or sent anywhere.
+  From the command line: `--reader` on `fit`, `link` and `serve`.
 - `joinless fit`, `link`, `screen` and `serve`, and a Dockerfile to run the server.
 - `joinless.engine.sanctions`: name screening against the OFAC, UN, EU and UK lists. It
   answers `match`, `unsure` or `no match` with the reason. It helps a reviewer; it is not

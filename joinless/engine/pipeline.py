@@ -40,8 +40,9 @@ from pathlib import Path
 from typing import Any, Self
 
 import numpy as np
+from numpy.typing import NDArray
 
-from joinless.engine.assign import assign
+from joinless.engine.assign import FLOOR, assign
 from joinless.engine.compare import (
     CONFIRMED,
     GENERAL,
@@ -112,6 +113,7 @@ class Engine:
         reader: Reader | None = None,
         read_band: tuple[float, float] = (0.001, 0.995),
         reads: int = 4,
+        question: str = "",
         one_list: bool = False,
         **options: Any,
     ) -> Self:
@@ -129,11 +131,15 @@ class Engine:
 
         Thresholds are the best for F1, or the ones that reach ``precision``, on pairs the
         scoring model had not seen. Unless ``one_to_one`` says, links are kept one to one
-        when the matches given already are, or very nearly.
+        when the matches given already are, or very nearly. One to one within one list, only
+        pairs that then survive are counted, as they will be when linking. That is as good as
+        the labels are complete: a sample that lacks a record's true partner, or its rivals,
+        shows a pair winning that would have lost, or the other way round.
 
         With a ``reader``, pairs whose first probability lies inside ``read_band`` are read
         too, at most the ``reads`` likeliest of each left record, and the engine learns how
-        far to trust what it says. Give the same reader to :meth:`link`.
+        far to trust what it says. Give the same reader to :meth:`link`, asking the same:
+        ``question`` is a name for what it is asked, and is saved with the engine.
 
         With ``one_list`` both sides of the pairs come from one list, whose records are to be
         linked with one another. A ``schema`` for one list says so itself.
@@ -164,33 +170,47 @@ class Engine:
         if one_to_one is None:
             one_to_one = _repeated(matches, one_list) <= _FEW
 
-        def choose(chances: Doubles, truth: Any) -> Policy:
+        # The one or two states of knowledge the pairs were learned from.
+        views = [(held_out[once], known)]
+        if confirmed:
+            views.append((held_out[len(pairs) + once], np.zeros_like(known)))
+        else:
+            known[:] = False
+
+        def choose(chances: Doubles, truth: NDArray[Any]) -> Policy:
+            if one_to_one and one_list:
+                keys = [rows.keys[i] for i in once]
+                kept = np.concatenate(
+                    [_survivors(keys, view) for view in np.split(chances, len(views))]
+                )
+                if precision is None:  # a match that lost is still a match not found
+                    chances = np.where(kept, chances, 0.0)
+                else:
+                    chances, truth = chances[kept], truth[kept]
             if precision is None:
                 return Policy.for_f1(chances, truth, one_to_one=one_to_one)
             return Policy.for_precision(
                 chances, truth, precision, one_to_one=one_to_one
             )
 
-        policy = choose(held_out, labels)
+        truth = np.asarray(labels)[once]
+        policy = choose(
+            np.concatenate([chances for chances, _ in views]),
+            np.tile(truth, len(views)),
+        )
         if reader is None:
             return cls(schema, model, policy)
-        # The same two states of knowledge the first look learned from.
-        nothing = np.zeros_like(known)
-        views = (
-            [(held_out[once], known), (held_out[len(pairs) + once], nothing)]
-            if confirmed
-            else [(held_out[once], nothing)]
-        )
         second = learn(
             rows.places()[once],
             views,
-            np.asarray(labels)[once],
+            truth,
             np.asarray(groups)[once].tolist(),
-            lambda wanted: _margins(reader, [rows.pair(once[i]) for i in wanted]),
+            lambda wanted: _margins(reader, lambda i: rows.pair(once[i]), wanted),
             choose,
             band=read_band,
             reads=reads,
             one_list=one_list,
+            question=question,
         )
         return cls(schema, model, policy, second)
 
@@ -211,7 +231,7 @@ class Engine:
         the pairs themselves are then not counted. ``confirmed`` and ``reader`` are as for
         :meth:`link`.
         """
-        policy = self._policy(reader)
+        policy = self.policy_for(reader)
         if not pairs:
             return []
         rows = _Rows(pairs, self.schema.one_list)
@@ -274,7 +294,7 @@ class Engine:
         ``reader`` is the one the engine was fitted with. Without it the engine answers from
         its first look alone, and the reason says so.
         """
-        policy = self._policy(reader)
+        policy = self.policy_for(reader)
         one_list = self.schema.one_list
         if one_list != (right is None):
             raise ValueError(
@@ -319,7 +339,7 @@ class Engine:
                 compared.add(places, evidence)
 
             # Pairs below this are neither reported nor worth a second look.
-            floor = policy.unsure_from
+            floor = self._competes_from(policy)
             if reader is not None and self.second is not None:
                 floor = min(floor, self.second.band[0])
             found: list[tuple[Ints, Ints, Doubles, Flags]] = []
@@ -342,10 +362,12 @@ class Engine:
                 ScoredPair(
                     ours.at(places[i, 0]), theirs.at(places[i, 1]), float(chances[i])
                 ): i
-                for i in np.flatnonzero(chances >= policy.unsure_from)
+                for i in np.flatnonzero(chances >= self._competes_from(policy))
             }
             verdicts = self._judge([*place], policy)
             for pair, i in place.items():
+                if pair.probability < policy.unsure_from:
+                    continue
                 shown = compared.one(at[i])[self._columns]
                 yield self._link(
                     pair,
@@ -355,7 +377,8 @@ class Engine:
                     first_look_only=reader is None and self.second is not None,
                 )
 
-    def _policy(self, reader: Reader | None) -> Policy:
+    def policy_for(self, reader: Reader | None) -> Policy:
+        """The policy that decides, which depends on whether the reader is there."""
         if reader is None:
             return self.policy
         if self.second is None:
@@ -380,13 +403,19 @@ class Engine:
         wanted = np.flatnonzero(
             self.second.wants(places, chances, one_list=self.schema.one_list)
         )
-        margins[wanted] = _margins(reader, map(pair, wanted.tolist()))
+        margins[wanted] = _margins(reader, pair, wanted)
         return self.second.probability(places, chances, margins, known), margins
 
     def _heeded(
         self, confirmed: Iterable[tuple[str, str]]
     ) -> Iterable[tuple[str, str]]:
         return confirmed if self.policy.one_to_one else ()
+
+    def _competes_from(self, policy: Policy) -> float:
+        """In one list, pairs too unlikely to report still have a say in who gets whom."""
+        if policy.one_to_one and self.schema.one_list:
+            return min(policy.unsure_from, FLOOR)
+        return policy.unsure_from
 
     def _judge(
         self, scored: Sequence[ScoredPair], policy: Policy
@@ -395,7 +424,7 @@ class Engine:
         verdicts = {pair: decide(pair.probability) for pair in scored}
         if policy.one_to_one:
             kept, dropped = assign(
-                (pair for pair in scored if pair.probability >= policy.unsure_from),
+                (p for p in scored if p.probability >= self._competes_from(policy)),
                 one_list=self.schema.one_list,
             )
             rival: dict[ScoredPair, float] = {}
@@ -482,6 +511,16 @@ def _repeated(matches: Sequence[tuple[str, str]], one_list: bool) -> float:
     return max(shares)
 
 
+def _survivors(keys: Sequence[tuple[str, str]], chances: Doubles) -> NDArray[np.bool_]:
+    """Which pairs of one list are kept when each record gets one partner."""
+    pairs = [
+        ScoredPair(left, right, chance)
+        for (left, right), chance in zip(keys, chances.tolist(), strict=True)
+    ]
+    kept = {*assign((p for p in pairs if p.probability >= FLOOR), one_list=True).kept}
+    return np.array([pair in kept for pair in pairs])
+
+
 class _Rows:
     """The distinct rows of some pairs. In one list, both sides are the same rows."""
 
@@ -541,17 +580,32 @@ def _linked(schema: Schema, everything: Floats) -> Flags:
     return np.asarray(everything[:, at : at + len(CONFIRMED)] > 0)
 
 
-def _margins(reader: Reader, pairs: Iterable[Pair]) -> list[float]:
-    """Asked a batch at a time, so that the rows need not all be in memory."""
-    waiting = iter(pairs)
-    margins: list[float] = []
-    while batch := [*islice(waiting, _BATCH)]:
-        answers = reader.margins(batch)
-        if len(answers) != len(batch):
-            raise ValueError(
-                f"the reader was asked about {len(batch)} pairs and answered {len(answers)}"
-            )
-        margins += answers
+class _Pairs(Sequence[Pair]):
+    """Pairs whose rows are fetched when asked for, as a list to be read may be long."""
+
+    def __init__(self, pair: Callable[[int], Pair], chosen: Ints) -> None:
+        self._pair = pair
+        self._chosen = chosen.tolist()
+
+    def __len__(self) -> int:
+        return len(self._chosen)
+
+    def __getitem__(self, at: Any) -> Any:
+        if isinstance(at, slice):
+            return [self._pair(i) for i in self._chosen[at]]
+        return self._pair(self._chosen[at])
+
+
+def _margins(
+    reader: Reader, pair: Callable[[int], Pair], chosen: Ints
+) -> Sequence[float]:
+    if not len(chosen):
+        return []
+    margins = reader.margins(_Pairs(pair, chosen))
+    if len(margins) != len(chosen):
+        raise ValueError(
+            f"the reader was asked about {len(chosen)} pairs and answered {len(margins)}"
+        )
     return margins
 
 

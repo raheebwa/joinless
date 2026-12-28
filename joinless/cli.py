@@ -180,6 +180,7 @@ from joinless.scoring import (
 
 if TYPE_CHECKING:
     from joinless.engine.pipeline import Engine
+    from joinless.engine.second import Reader
 
 # Not a calibrated value (ADR-0011's calibration procedure needs labelled pairs;
 # neither `resolve` nor `compare`'s default has any). Deliberately conservative: for
@@ -1397,10 +1398,38 @@ def _load_engine(path: Path) -> Engine:
         raise ValueError(f"{path}: not a model this version can use: {exc}") from exc
 
 
+def _tell(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def _reader_for(
+    engine: Engine, args: argparse.Namespace, say: Callable[[str], None] | None = None
+) -> Reader | None:
+    """The reader a model was fitted with, or word that its answers do without it."""
+    if args.reader is None:
+        if engine.second is not None:
+            _tell(
+                f"{args.model} was fitted with a reader: without --reader it answers "
+                "from its first look alone"
+            )
+        return None
+    if engine.second is None:
+        raise ValueError(
+            f"{args.model} was fitted without a reader: fit it with --reader first"
+        )
+    from joinless.engine.reading import open_reader
+
+    return open_reader(args.reader, engine.second.question, say)
+
+
 def _cmd_fit(args: argparse.Namespace) -> None:
     from joinless.engine.files import read_pairs
     from joinless.engine.pipeline import Engine
+    from joinless.engine.reading import open_reader
 
+    if args.question and args.reader is None:
+        raise ValueError("--question is what a reader is asked: give --reader too")
+    question = args.question or "product"
     labelled = list(read_pairs(args.pairs))
     labels = [label for _, _, label in labelled]
     engine = Engine.fit(
@@ -1409,13 +1438,17 @@ def _cmd_fit(args: argparse.Namespace) -> None:
         precision=args.precision,
         one_to_one=args.one_to_one,
         one_list=args.one_list,
+        reader=open_reader(args.reader, question, _tell) if args.reader else None,
+        question=question,
     )
     engine.save(args.output)
+    policy = engine.second.policy if engine.second else engine.policy
     print(
         f"fitted on {len(labels)} pairs, {sum(labels)} of them matches: match from "
-        f"{engine.policy.match_at:.2f}, unsure from {engine.policy.unsure_from:.2f}, "
-        f"{'one to one' if engine.policy.one_to_one else 'many to many'}"
-        f"{', within one list' if args.one_list else ''}; "
+        f"{policy.match_at:.2f}, unsure from {policy.unsure_from:.2f}, "
+        f"{'one to one' if policy.one_to_one else 'many to many'}"
+        f"{', within one list' if args.one_list else ''}"
+        f"{f', with a reader asked the {question} question' if args.reader else ''}; "
         f"written to {args.output}"
     )
 
@@ -1432,7 +1465,9 @@ def _cmd_link(args: argparse.Namespace) -> None:
             "or fit a model with --one-list"
         )
     links = engine.link(
-        read_rows(args.left), read_rows(args.right) if args.right else None
+        read_rows(args.left),
+        read_rows(args.right) if args.right else None,
+        reader=_reader_for(engine, args, _tell),
     )
     counts = write_links(args.output, links)
     answers = ", ".join(f"{n} {decision}" for decision, n in counts.most_common())
@@ -1468,10 +1503,14 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     from joinless.engine.files import read_rows, read_sanctions
     from joinless.engine.server import Server, Service
 
+    engine = _load_engine(args.model) if args.model else None
+    if args.reader and engine is None:
+        raise ValueError("a reader needs the model that was fitted with it")
     service = Service(
-        _load_engine(args.model) if args.model else None,
+        engine,
         read_rows(args.list) if args.list else None,
         read_sanctions(args.sanctions),
+        _reader_for(engine, args) if engine else None,
     )
     # Not a flag: other users of the machine can read a command line.
     token = os.environ.get("JOINLESS_TOKEN", "")
@@ -1644,6 +1683,14 @@ def _add_engine_parsers(
         help="Let a record have several matches: for lists with duplicates of their own.",
     )
 
+    _add_reader_flag(fit_parser)
+    fit_parser.add_argument(
+        "--question",
+        choices=["product", "paper", "party"],
+        help="What the reader is asked: whether two records are the same product, "
+        "publication, or person or organisation. Default: product.",
+    )
+
     link_parser = subparsers.add_parser(
         "link",
         help="Link two lists, or the records of one, with a fitted model.",
@@ -1664,6 +1711,7 @@ def _add_engine_parsers(
         type=Path,
         help="Where to write the links: .csv, or .jsonl to include the evidence.",
     )
+    _add_reader_flag(link_parser)
 
     screen_parser = subparsers.add_parser(
         "screen",
@@ -1698,12 +1746,22 @@ def _add_engine_parsers(
     )
     serve_parser.add_argument("--model", type=Path, help="For /link and /match.")
     serve_parser.add_argument("--list", type=Path, help="The list /match answers from.")
+    _add_reader_flag(serve_parser)
     _add_sanctions_flag(serve_parser, required=False)
     serve_parser.add_argument(
         "--host", default="127.0.0.1", help="Default: %(default)s."
     )
     serve_parser.add_argument(
         "--port", type=int, default=8080, help="Default: %(default)s."
+    )
+
+
+def _add_reader_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--reader",
+        type=Path,
+        help="A deep reader's file, for a second look at doubtful pairs. About one pair "
+        "a second; needs the `deep` extra. Fit with it, then link with it.",
     )
 
 

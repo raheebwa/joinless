@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from joinless.engine.deep import PAPER, PRODUCT, Question
+from joinless.engine.deep import PAPER, PARTY, PRODUCT, Question
 from joinless.engine.deep.prompt import prompt
 from joinless.engine.types import Row
 
@@ -33,6 +33,16 @@ def test_a_question_names_the_records_and_the_answers() -> None:
     text = prompt(Row("a", {"title": "x"}), Row("b", {"title": "y"}), PAPER)
     assert "Record A: title: x\nRecord B: title: y<|fim_middle|>" in text
     assert f"{PAPER.text}\nOptions:\nA: {PAPER.no}\nB: {PAPER.yes}<|fim" in text
+
+
+def test_customers_and_suppliers_are_asked_about_as_people_and_organisations() -> None:
+    text = prompt(Row("a", {"name": "x"}), Row("b", {"name": "y"}), PARTY)
+    assert text.split("State:\n")[1] == (
+        "Record A: name: x\nRecord B: name: y<|fim_middle|>Question:\n"
+        "Do the two records refer to the same person or organisation?\nOptions:\n"
+        "A: No, different people or organisations (or a relative, a namesake, another "
+        "company of the same group)\nB: Yes, the same person or organisation<|fim_suffix|>"
+    )
 
 
 def test_fields_that_say_nothing_are_left_out() -> None:

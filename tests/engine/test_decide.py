@@ -56,7 +56,9 @@ def test_a_displaced_pair_is_no_match_unless_it_was_close() -> None:
 
 
 def test_a_displaced_pair_likelier_than_its_winner_is_left_to_a_person() -> None:
-    assert POLICY.decide(0.95, 0.5, displaced=True).decision is Decision.UNSURE
+    verdict = POLICY.decide(0.95, 0.5, displaced=True)
+    assert verdict.decision is Decision.UNSURE
+    assert "its records fit better elsewhere" in verdict.reason
 
 
 def test_two_equal_candidates_are_never_told_apart_by_chance() -> None:

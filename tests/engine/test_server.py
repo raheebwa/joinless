@@ -7,7 +7,7 @@ import http.client
 import json
 import socket
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -21,6 +21,7 @@ from joinless.engine.decide import Policy
 from joinless.engine.model import Calibration, Tree, TreeModel
 from joinless.engine.pipeline import Engine
 from joinless.engine.sanctions import Birth, Kind, ListedName, ListedParty
+from joinless.engine.second import SecondLook
 from joinless.engine.server import Server, Service
 from joinless.engine.types import Row
 
@@ -176,6 +177,33 @@ def test_a_model_of_one_list_links_the_rows_of_one_list() -> None:
         row = {"id": "b2", "title": "Marrowick built in oven"}
         assert ask("POST", "/match", row) == (200, {"links": []})
         assert ask("POST", "/match", {**row, "id": "n"})[1]["links"][0]["right"] == "b2"
+
+
+def test_a_reader_is_asked_by_both_link_and_match() -> None:
+    judge = engine()
+    # The reader alone decides, on every pair that shares a word or two.
+    second = SecondLook((0, 1, 0, 0, 0, 0, 0, 0, 0), Policy(0.5, 0.5), (0.0, 1.0), 4)
+    asked: list[tuple[str, str]] = []
+
+    class Contrary:
+        def margins(self, pairs: Sequence[tuple[Row, Row]]) -> list[float]:
+            asked.extend((left.id, right.id) for left, right in pairs)
+            return [9.0 if right.id == "b2" else -9.0 for _, right in pairs]
+
+    service = Service(
+        Engine(judge.schema, judge.model, judge.policy, second),
+        STOCK,
+        reader=Contrary(),
+    )
+    row = {"id": "q", "name": "Quillon clear hard oven"}
+    stock = [{"id": r.id, **r.fields} for r in STOCK]
+    with running(Server(("127.0.0.1", 0), service)) as ask:
+        _, matched = ask("POST", "/match", row)
+        _, linked = ask("POST", "/link", {"left": [row], "right": stock})
+
+    assert [k["right"] for k in matched["links"]] == ["b2"]
+    assert [k["right"] for k in linked["links"]] == ["b2"]
+    assert asked.count(("q", "b2")) == 2
 
 
 def test_match_answers_from_the_list_loaded_at_start_best_first(ask: Ask) -> None:
