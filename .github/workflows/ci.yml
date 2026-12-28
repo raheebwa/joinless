@@ -235,7 +235,10 @@ jobs:
       - name: Install every profile
         # Type checking covers the embedding arms too, and a module whose imports
         # are absent is reported as an error rather than checked.
-        run: python -m pip install -e ".[dev,engine,fit,neural]"
+        # The CPU build of torch; the default one brings gigabytes made for a GPU.
+        run: >-
+          python -m pip install -e ".[dev,neural,deep]"
+          --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: Check types
         run: python -m mypy .
@@ -252,7 +255,7 @@ jobs:
         # The two install profiles CONTRIBUTING.md documents. The base profile is
         # the one in which ONNX Runtime is not importable, which is what makes the
         # classical-only execution path assertable rather than merely claimed.
-        install-profile: ["dev,engine,fit", "dev,engine,fit,neural"]
+        install-profile: ["dev", "dev,neural,deep"]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +272,9 @@ jobs:
       - name: Install the profile under test
         env:
           INSTALL_PROFILE: ${{ matrix.install-profile }}
-        run: python -m pip install -e ".[$INSTALL_PROFILE]"
+        run: >-
+          python -m pip install -e ".[$INSTALL_PROFILE]"
+          --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: Confirm the profile's install state
         # ADR-0014's boundary is two states, one per profile: the base profile
@@ -313,5 +318,8 @@ jobs:
           esac
 
       - name: Run the test suite
-        # The same command CONTRIBUTING.md gives a contributor to run locally.
+        # The same command CONTRIBUTING.md gives a contributor to run locally. Where the
+        # deep reader is installed, its files count towards the coverage floor too.
+        env:
+          JOINLESS_UNCOVERED: ${{ contains(matrix.install-profile, 'deep') && 'none' || 'joinless/engine/deep/*' }}
         run: python -m pytest

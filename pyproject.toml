@@ -29,11 +29,27 @@ dev = [
     # behaviours on chosen ones (CONTRIBUTING, "Test policy"). Hypothesis is what
     # makes that statement true rather than aspirational.
     "hypothesis>=6.140",
+    # The engine's own needs, so that its tests run in every profile. Neither is what
+    # ADR-0014 keeps out of the base profile: that is ONNX Runtime and its companions.
+    "numpy>=2.0",
+    "lightgbm>=4.5",
 ]
 # The matching engine (ADR-0018). numpy stays out of the base profile (ADR-0014).
 engine = ["numpy>=2.0"]
 # Fitting a model from labelled pairs. Running a fitted one needs only `engine`.
 fit = ["numpy>=2.0", "lightgbm>=4.5"]
+# Reading pairs with a frozen 4B model (joinless.engine.deep), and making its int8 file.
+# `torch` has the int8 matrix product, through an operation its documentation does not list;
+# 2.16 is the version it was measured on. `numba` stands in for a C compiler at install time.
+# `tokenizers` 1.0 renamed much of its interface. On Linux, install the CPU build of torch
+# first (docs/engine.md), or this pulls in several GB made for a GPU.
+deep = [
+    "numpy>=2.0",
+    "torch>=2.16",
+    "numba>=0.68",
+    "safetensors>=0.8",
+    "tokenizers>=0.20,<1",
+]
 # `tokenizers` is the standalone Rust tokenizer, not `transformers`: an ONNX graph
 # takes token ids, so an inference-only install still needs something to produce
 # them, and this is the smallest thing that does (ADR-0017). It depends on
@@ -67,6 +83,10 @@ export = [
 module = [
     "lightgbm",
     "lightgbm.*",
+    "numba",
+    "numba.*",
+    "safetensors",
+    "safetensors.*",
     "huggingface_hub",
     "huggingface_hub.*",
     "onnx",
@@ -94,6 +114,11 @@ branch = true
 # holds one completed experiment whose output is already recorded in benchmarks/, it
 # ships in no wheel (the build backend packages joinless/ alone), and it will not run
 # again. Every other line of shipped code is in scope.
+#
+# joinless/engine/deep/ needs torch and tokenizers, which the base profile must not have
+# (ADR-0014), so by default its tests skip and it is left out. CI's second profile installs
+# them and sets the variable to `none`, which puts it back under the same floor.
+omit = ["${JOINLESS_UNCOVERED-joinless/engine/deep/*}"]
 
 [tool.coverage.report]
 fail_under = 100

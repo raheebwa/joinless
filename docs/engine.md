@@ -101,6 +101,72 @@ unsure 0.98: Zorvane Quillmarrow (person, UN XXi.001)
 The answer narrows down what a reviewer reads. It is not legal advice, and finding nobody is not
 clearance.
 
+## Deep reader
+
+`joinless.engine.deep` reads two records the way a person would and says how strongly it leans to
+them being the same: one number per pair, above zero for the same entity, below for different ones.
+It is optional and used from Python; no command above needs it or loads it.
+
+It runs a published language model of 4 billion parameters,
+[`perplexity-ai/pplx-decider-flash-v1.3`](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3)
+(Apache-2.0), as it is: nothing here trains it. It needs an x86-64 processor with AVX2 and no GPU,
+and after the download no network.
+
+**Its scores on public benchmarks may be flattered.** The vendor says that the model's training data
+included entity-matching data, and does not name the sets. They may be the ones a benchmark uses, so
+judge it on pairs of your own.
+
+Install the CPU build of PyTorch first; on Linux the default one brings several GB made for a GPU:
+
+```sh
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install '.[deep]'
+```
+
+Download the model and convert it, once. The files are checked against pinned checksums, and the
+checkpoint can be deleted afterwards:
+
+```sh
+hf download perplexity-ai/pplx-decider-flash-v1.3 \
+  --revision 3df8d577c17facbdc995536bfb65785f1582a1e6 --local-dir checkpoint \
+  config.json tokenizer.json readout.safetensors \
+  model-00001-of-00002.safetensors model-00002-of-00002.safetensors
+python -m joinless.engine.deep.prepare checkpoint reader.safetensors
+```
+
+The one file it writes is all another machine needs, besides the install.
+
+```python
+from joinless.engine.deep import PAPER, Reader
+from joinless.engine.types import Row
+
+reader = Reader("reader.safetensors", threads=4)
+pairs = [
+    (
+        Row("a0", {"name": "Quillon kettle model 100"}),
+        Row("b0", {"name": "kettle Quillon 100"}),
+    )
+]
+reader.margins(pairs)  # one float per pair, in order
+reader.margins(pairs, question=PAPER)  # for bibliographic records
+```
+
+`threads` is how many pairs are read at once, so a single pair takes as long with one as with four.
+The question is about products unless you say otherwise, and `Question` holds one of your own. A
+margin is a raw score, not a calibrated probability, and only compares with margins made with the
+same question. A missing or damaged file is refused with `UnusableModel`.
+
+| | |
+|---|---|
+| Download | 9.1 GB |
+| Converted file | 4.9 GB |
+| Memory, converting | not measured yet |
+| Memory, reading pairs | not measured yet |
+| Speed, 4 cores | not measured yet |
+
+A processor without VNNI instructions (most desktops before about 2021) is slower and rounds more
+coarsely, which moves margins a little.
+
 ## Server
 
 ```sh
