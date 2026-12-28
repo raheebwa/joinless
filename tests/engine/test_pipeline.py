@@ -1,0 +1,375 @@
+# SPDX-License-Identifier: MIT
+"""The whole engine: lists in, decided links out."""
+
+from __future__ import annotations
+
+import gc
+import json
+import random
+import subprocess
+import sys
+import warnings
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from joinless.engine import pipeline
+from joinless.engine.compare import (
+    CONFIRMED,
+    GENERAL,
+    RIVALRY,
+    Comparer,
+    Field,
+    Role,
+    Schema,
+)
+from joinless.engine.decide import Policy
+from joinless.engine.model import UnusableModel
+from joinless.engine.pipeline import Engine, Pair
+from joinless.engine.types import Decision, Row
+
+MAKERS = ["zorblat", "quibbix", "nembly", "farlow", "dretch"]
+KINDS = ["kettle", "toaster", "lamp", "fan heater", "radio", "blender"]
+COLOURS = ["red", "blue", "green", "black"]
+
+
+def catalogue(size: int, seed: int) -> tuple[list[Row], list[Row]]:
+    """One product per number in both lists, written differently, with near twins around it."""
+    rng = random.Random(seed)
+    left, right = [], []
+    for i in range(size):
+        maker, kind, colour = rng.choice(MAKERS), rng.choice(KINDS), rng.choice(COLOURS)
+        code = f"{maker[0]}{kind[0]}-{rng.randrange(1000, 9999)}"
+        price = rng.randrange(10, 200)
+        shown = code if rng.random() < 0.8 else ""
+        left.append(
+            Row(
+                f"L{i}",
+                {"name": f"{maker} {kind} {colour} {shown}", "price": str(price)},
+            )
+        )
+        words = [maker.upper(), kind, code.replace("-", ""), colour]
+        rng.shuffle(words)
+        price += rng.randrange(-3, 4)
+        right.append(Row(f"R{i}", {"title": " ".join(words), "cost": f"${price}.00"}))
+    return left, right
+
+
+def labelled(size: int, seed: int) -> tuple[list[Pair], list[int]]:
+    """Every third record has no partner: the best candidate on offer may still be wrong."""
+    left, right = catalogue(size, seed)
+    rng = random.Random(seed)
+    pairs = [
+        (left[i], right[j])
+        for i in range(size)
+        for j in sorted({i, *rng.sample(range(size), 8)})
+        if i != j or i % 3
+    ]
+    return pairs, [int(a.id[1:] == b.id[1:]) for a, b in pairs]
+
+
+@pytest.fixture(scope="module")
+def engine() -> Engine:
+    pairs, labels = labelled(120, seed=1)
+    return Engine.fit(pairs, labels, rounds=60, leaves=8, seeds=1)
+
+
+@pytest.fixture(scope="module")
+def alone() -> Engine:
+    pairs, labels = labelled(120, seed=1)
+    return Engine.fit(
+        pairs,
+        labels,
+        rivals=False,
+        confirmed=False,
+        precision=0.9,
+        rounds=60,
+        leaves=8,
+        seeds=1,
+    )
+
+
+def test_an_engine_learns_from_labels_and_links_new_lists(engine: Engine) -> None:
+    left, right = catalogue(150, seed=2)
+    links = list(engine.link(iter(left), iter(right)))
+    matches = [link for link in links if link.decision is Decision.MATCH]
+    correct = sum(link.left[1:] == link.right[1:] for link in matches)
+    assert correct / len(matches) > 0.95
+    assert correct / 150 > 0.85
+    assert len({link.left for link in matches}) == len(matches)
+    assert len({link.right for link in matches}) == len(matches)
+    assert all(link.probability >= engine.policy.unsure_from for link in links)
+
+
+def test_links_are_one_to_one_only_if_the_labelled_matches_are() -> None:
+    pairs, labels = labelled(60, seed=4)
+    twins = [(left, Row(f"{right.id}b", right.fields)) for left, right in pairs]
+    quick: dict[str, Any] = {"rounds": 5, "leaves": 4, "seeds": 1}
+    assert Engine.fit(pairs, labels, **quick).policy.one_to_one
+    assert not Engine.fit(pairs + twins, labels * 2, **quick).policy.one_to_one
+    told = Engine.fit(pairs + twins, labels * 2, one_to_one=True, **quick)
+    assert told.policy.one_to_one
+
+
+def test_a_link_shows_its_evidence_and_leaves_out_what_was_missing(
+    engine: Engine,
+) -> None:
+    left, right = catalogue(30, seed=3)
+    link, *_ = engine.link(left, right)
+    assert link.evidence.keys() < set(engine.model.names)
+    assert link.evidence["title: overlap both ways"] > 0
+    assert any(name in link.evidence for name in RIVALRY)
+    assert "likely" in link.reason
+
+
+def test_linking_and_scoring_the_same_pairs_agree(engine: Engine) -> None:
+    left, right = catalogue(12, seed=4)
+    everything = [(a, b) for a in left for b in right]
+    open_minded = Engine(
+        engine.schema, engine.model, replace(engine.policy, unsure_from=0.0)
+    )
+    linked = {(k.left, k.right): k for k in open_minded.link(left, right, limit=12)}
+    scored = {(k.left, k.right): k for k in open_minded.score_pairs(everything)}
+    assert len(linked) > 50
+    for key, link in linked.items():
+        assert link.evidence == pytest.approx(scored[key].evidence)
+        assert link.probability == pytest.approx(scored[key].probability)
+
+
+def test_batches_do_not_change_the_answer(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, right = catalogue(40, seed=5)
+    whole = list(engine.link(left, right))
+    monkeypatch.setattr(pipeline, "_BATCH", 7)
+    monkeypatch.setattr(pipeline, "_PROFILES", 2)
+    assert list(engine.link(left, right)) == whole
+
+
+def test_word_statistics_may_come_from_a_sample(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, right = catalogue(100, seed=6)
+    monkeypatch.setattr(pipeline, "_SAMPLE", 30)
+    matches = [k for k in engine.link(left, right) if k.decision is Decision.MATCH]
+    assert sum(k.left[1:] == k.right[1:] for k in matches) > 70
+
+
+def test_an_empty_list_links_nothing(engine: Engine) -> None:
+    left, right = catalogue(3, seed=7)
+    assert list(engine.link([], right)) == list(engine.link(left, [])) == []
+    assert engine.score_pairs([]) == []
+
+
+def test_a_repeated_identifier_is_refused_by_list_and_name(engine: Engine) -> None:
+    left, right = catalogue(3, seed=7)
+    with pytest.raises(
+        ValueError, match=r"'L0' is used by more than one row of the left list"
+    ):
+        list(engine.link([*left, left[0]], right))
+    with pytest.raises(
+        ValueError, match=r"'R1' is used by more than one row of the right list"
+    ):
+        list(engine.link(left, [*right, right[1]]))
+    impostor = Row(left[0].id, {"name": "something else"})
+    with pytest.raises(
+        ValueError, match=r"'L0' names two different rows of the left list"
+    ):
+        engine.score_pairs([(left[0], right[0]), (impostor, right[1])])
+
+
+def test_a_list_without_its_title_column_is_refused(engine: Engine) -> None:
+    left, right = catalogue(3, seed=7)
+    with pytest.raises(
+        ValueError, match=r"right list has no column 'title'.*\['name', 'price'\]"
+    ):
+        list(engine.link(left, [Row(r.id, r.fields) for r in left]))
+    # One row that has it is enough: a missing cell may simply have been left out.
+    untitled = [Row(r.id, {"cost": "$1"}) for r in right[:2]]
+    list(engine.link(left, [*untitled, right[2]]))
+
+
+def test_a_list_that_fails_while_being_read_leaves_nothing_open(engine: Engine) -> None:
+    def broken() -> Iterator[Row]:
+        yield Row("a", {"name": "kettle"})
+        raise OSError("disk gone")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(OSError, match="disk gone"):
+            list(engine.link(broken(), []))
+        gc.collect()
+
+
+def test_a_background_counted_once_can_be_asked_many_times(engine: Engine) -> None:
+    left, right = catalogue(40, seed=13)
+    pairs = [(left[0], right[j]) for j in range(10)]
+    background = Comparer(engine.schema, (), right)
+    first = engine.score_pairs(pairs, background)
+    assert engine.score_pairs(pairs, background) == first
+    counted_now = engine.score_pairs(pairs, right)
+    assert [k.decision for k in first] == [k.decision for k in counted_now]
+    other = Schema((Field("name", "title", Role.TITLE),))
+    with pytest.raises(ValueError, match="another schema"):
+        engine.score_pairs(pairs, Comparer(other, (), right))
+
+
+def test_nothing_can_be_learned_from_no_pairs() -> None:
+    with pytest.raises(ValueError, match="none were given"):
+        Engine.fit([], [])
+
+
+def test_pairs_are_answered_in_the_order_given_even_when_repeated(
+    engine: Engine,
+) -> None:
+    left, right = catalogue(20, seed=8)
+    pairs = [(left[i], right[j]) for i, j in [(3, 3), (1, 2), (0, 0), (3, 3)]]
+    links = engine.score_pairs(pairs, background=right)
+    assert [(k.left, k.right) for k in links] == [(a.id, b.id) for a, b in pairs]
+    assert links[0] == links[3]
+    assert links[0].decision is Decision.MATCH
+    assert links[1].decision is Decision.NO_MATCH
+
+
+def test_of_two_identical_candidates_neither_is_chosen_by_chance(alone: Engine) -> None:
+    left, right = catalogue(20, seed=9)
+    pairs = [(left[5], right[5]), (left[5], replace(right[5], id="twin"))]
+    strict = Engine(alone.schema, alone.model, Policy(0.01, 0.01))
+    for link in strict.score_pairs(pairs, right):
+        assert link.decision is Decision.UNSURE
+        assert "too close to separate" in link.reason
+    loose = Engine(alone.schema, alone.model, Policy(0.01, 0.01, one_to_one=False))
+    assert {k.decision for k in loose.score_pairs(pairs, right)} == {Decision.MATCH}
+
+
+def test_a_record_goes_to_its_better_candidate_only(alone: Engine) -> None:
+    left, right = catalogue(20, seed=9)
+    worse = Row("worse", {"title": "ZORBLAT gadget", "cost": right[5].fields["cost"]})
+    strict = Engine(alone.schema, alone.model, Policy(0.0, 0.0))
+    best, other = strict.score_pairs([(left[5], right[5]), (left[5], worse)], right)
+    assert (best.decision, other.decision) == (Decision.MATCH, Decision.NO_MATCH)
+    assert "went to a candidate" in other.reason
+
+
+def test_a_confirmed_link_counts_against_a_second_one_for_its_record() -> None:
+    # Two right rows read the same and one of them is the match, so words cannot tell which.
+    def twins(size: int, seed: int) -> tuple[list[Row], list[Row]]:
+        left, right = catalogue(size, seed)
+        return left, [replace(r, id=f"{r.id}{which}") for r in right for which in "ab"]
+
+    left, right = twins(150, seed=14)
+    pairs = [(a, b) for i, a in enumerate(left) for b in right[2 * i : 2 * i + 2]]
+    chosen = random.Random(0).choices("ab", k=len(left))
+    labels = [int(b.id[-1] == chosen[i // 2]) for i, (_, b) in enumerate(pairs)]
+    engine = Engine.fit(pairs, labels, rounds=60, leaves=8, seeds=1)
+
+    left, right = twins(20, seed=15)
+    pairs = [(left[0], right[0]), (left[0], right[1])]
+    before = engine.score_pairs(pairs, right)
+    assert before[0].probability == before[1].probability
+    assert {k.decision for k in before} == {Decision.UNSURE}
+    assert not set(CONFIRMED) & before[0].evidence.keys()
+
+    known = [("L0", "R0b")]
+    other, own = engine.score_pairs(pairs, right, confirmed=known)
+    assert (other.decision, own.decision) == (Decision.NO_MATCH, Decision.MATCH)
+    assert (other.evidence[CONFIRMED[0]], own.evidence[CONFIRMED[0]]) == (1, 0)
+    links = engine.link(left, right, confirmed=known)
+    assert {
+        k.right for k in links if k.left == "L0" and k.decision is Decision.MATCH
+    } == {"R0b"}
+
+    many = Engine(engine.schema, engine.model, replace(engine.policy, one_to_one=False))
+    assert (
+        not set(CONFIRMED)
+        & many.score_pairs(pairs, right, confirmed=known)[0].evidence.keys()
+    )
+
+
+def test_without_rivals_each_pair_is_judged_alone(alone: Engine) -> None:
+    left, right = catalogue(5, seed=11)
+    pairs = [(a, b) for a in left for b in right]
+    assert not set(alone.model.names) & set(RIVALRY)
+    together = [k.probability for k in alone.score_pairs(pairs, right)]
+    # The background is all there is to learn word rarity from, so every row must be in it.
+    shuffled = [k.probability for k in alone.score_pairs(pairs[::-1], right)][::-1]
+    assert together == shuffled
+    assert alone.policy.unsure_from <= alone.policy.match_at
+
+
+def test_a_model_of_general_evidence_runs_on_a_schema_it_never_saw(
+    alone: Engine,
+) -> None:
+    assert alone.model.names == GENERAL
+    left, right = catalogue(20, seed=12)
+    left = [Row(r.id, {"item": r.fields["name"], "colour": "?"}) for r in left]
+    right = [Row(r.id, {"label": r.fields["title"], "colour": "?"}) for r in right]
+    schema = Schema(
+        (Field("item", "label", Role.TITLE), Field("colour", "colour", Role.TEXT))
+    )
+    links = Engine(schema, alone.model, alone.policy).link(left, right)
+    matches = [k for k in links if k.decision is Decision.MATCH]
+    assert len(matches) > 5
+    assert all(k.left[1:] == k.right[1:] for k in matches)
+
+
+def test_a_schema_can_be_given_or_guessed(engine: Engine) -> None:
+    assert {(f.left, f.right): f.role for f in engine.schema.fields} == {
+        ("name", "title"): Role.TITLE,
+        ("price", "cost"): Role.MONEY,
+    }
+    pairs, labels = labelled(40, seed=1)
+    given = Engine.fit(pairs, labels, schema=engine.schema, rounds=5, leaves=4, seeds=1)
+    assert given.schema is engine.schema
+
+
+def test_a_saved_engine_gives_the_same_links(engine: Engine, tmp_path: Path) -> None:
+    left, right = catalogue(30, seed=10)
+    engine.save(tmp_path / "engine.json")
+    loaded = Engine.load(tmp_path / "engine.json")
+    assert (loaded.schema, loaded.policy) == (engine.schema, engine.policy)
+    assert list(loaded.link(left, right)) == list(engine.link(left, right))
+
+
+def _files(engine: Engine, path: Path) -> Iterator[tuple[object, str]]:
+    engine.save(path)
+    whole = json.loads(path.read_text())
+    yield {**whole, "schema": "joinless/engine@9"}, "engine@1"
+    yield {k: v for k, v in whole.items() if k != "policy"}, "not a whole engine"
+    yield {**whole, "policy": {"match_at": 0, "unsure_from": 1}}, "not a whole engine"
+    yield [], "not a whole engine"
+    yield {**whole, "model": {**whole["model"], "schema": "x"}}, "tree-model@1"
+    yield {**whole, "model": {**whole["model"], "names": ["?"]}}, "does not produce"
+
+
+def test_a_file_this_version_cannot_run_is_refused(
+    engine: Engine, tmp_path: Path
+) -> None:
+    path = tmp_path / "engine.json"
+    for document, message in _files(engine, path):
+        path.write_text(json.dumps(document))
+        with pytest.raises(UnusableModel, match=message):
+            Engine.load(path)
+    path.write_text("not json")
+    with pytest.raises(UnusableModel, match="not a whole engine"):
+        Engine.load(path)
+
+
+def test_running_an_engine_never_loads_lightgbm(engine: Engine, tmp_path: Path) -> None:
+    engine.save(tmp_path / "engine.json")
+    script = """
+import sys
+from pathlib import Path
+from joinless.engine.pipeline import Engine
+from joinless.engine.types import Row
+row = Row("a", {"name": "kettle", "price": "1"}), Row("b", {"title": "kettle", "cost": "1"})
+Engine.load(Path(sys.argv[1])).score_pairs([row])
+sys.exit("lightgbm" in sys.modules)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script, tmp_path / "engine.json"], check=False
+    )
+    assert done.returncode == 0

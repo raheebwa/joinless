@@ -1,0 +1,497 @@
+# SPDX-License-Identifier: MIT
+"""``Engine``: the one object callers use to fit, link, score and save (RFC-0006).
+
+**How memory stays bounded.** A pair is judged against every candidate of both its records.
+A left record's candidates arrive together; a right record's are scattered over the whole
+left list, so no pair can be scored before the last one has been compared. ``link`` therefore
+goes over the pairs twice and keeps them on disk in between:
+
+1. compare each candidate pair, write its evidence to a temporary file, and update a running
+   best two per record (:class:`~joinless.engine.compare.Rivals`);
+2. read the evidence back in batches, add how far each pair leads its rivals, and score it.
+
+What stays in memory is about 60 bytes per record, one batch, the word statistics of a
+sample, and the pairs likely enough to be reported. The number of candidates does not matter.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+import tempfile
+from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import closing
+from dataclasses import asdict
+from functools import lru_cache
+from itertools import chain, islice
+from pathlib import Path
+from typing import Any, Self
+
+import numpy as np
+
+from joinless.engine.assign import assign
+from joinless.engine.compare import (
+    CONFIRMED,
+    GENERAL,
+    RANKED,
+    RIVALRY,
+    Comparer,
+    Confirmed,
+    Field,
+    Floats,
+    Ints,
+    Profile,
+    Rivals,
+    Role,
+    Schema,
+    evidence_names,
+    infer_schema,
+)
+from joinless.engine.decide import Policy, Verdict
+from joinless.engine.index import Index
+from joinless.engine.model import TreeModel, UnusableModel
+from joinless.engine.types import Link, Row, ScoredPair
+
+SCHEMA = "joinless/engine@1"
+
+Pair = tuple[Row, Row]
+
+_RANKED_AT = [GENERAL.index(name) for name in RANKED]
+
+_BATCH = 4096  # pairs compared, or read back, at once
+_PROFILES = 4096  # prepared right-hand rows kept for reuse
+_SAMPLE = 100_000  # rows of each list that word statistics are counted on
+_FEW = 0.05  # repeated matches up to this share are taken for labelling slips
+
+
+class Engine:
+    """A schema, a fitted model and a policy, ready to link lists that follow the schema."""
+
+    def __init__(self, schema: Schema, model: TreeModel, policy: Policy) -> None:
+        self.schema = schema
+        self.model = model
+        self.policy = policy
+        produced = {name: i for i, name in enumerate(_names(schema))}
+        if unknown := [name for name in model.names if name not in produced]:
+            raise UnusableModel(
+                f"this schema does not produce the evidence {unknown[0]!r}"
+            )
+        self._columns = [produced[name] for name in model.names]
+
+    @classmethod
+    def fit(
+        cls,
+        pairs: Sequence[Pair],
+        labels: Sequence[int],
+        *,
+        schema: Schema | None = None,
+        rivals: bool = True,
+        confirmed: bool = True,
+        precision: float | None = None,
+        one_to_one: bool | None = None,
+        **options: Any,
+    ) -> Self:
+        """Learn from labelled pairs. ``options`` go to :func:`joinless.engine.fit.fit`.
+
+        With ``rivals`` the model also weighs a pair against the other candidates of its
+        records; without, it judges each pair alone. For rivalry to teach the right thing the
+        pairs must be all the candidates of their records, and some records must have no
+        match, or the model learns that the best candidate on offer is always right.
+
+        With ``confirmed`` it also learns, from the other matches in ``labels``, what a link a
+        record already has says about a second. Every pair is then learned from twice, with
+        and without that knowledge, so that the engine works as well before any link has been
+        confirmed.
+
+        Thresholds are the best for F1, or the ones that reach ``precision``, on pairs the
+        scoring model had not seen. Unless ``one_to_one`` says, links are kept one to one
+        when the matches given already are, or very nearly.
+        """
+        from joinless.engine.fit import fit
+
+        if not pairs:
+            raise ValueError("fitting needs labelled pairs, and none were given")
+        rows = _Rows(pairs)
+        schema = schema or infer_schema([*rows.left.values()], [*rows.right.values()])
+        matches = [k for k, label in zip(rows.keys, labels, strict=True) if label]
+        left_out = {*(() if rivals else RIVALRY), *(() if confirmed else CONFIRMED)}
+        names = [name for name in _names(schema) if name not in left_out]
+        columns = [_names(schema).index(name) for name in names]
+        evidence = _evidence(_comparer(schema, rows), rows, matches)[:, columns]
+        groups: Sequence[Any] = options.pop("groups", range(len(pairs)))
+        if confirmed:
+            unaware = evidence.copy()
+            unaware[:, [names.index(name) for name in CONFIRMED]] = np.nan
+            evidence = np.vstack([evidence, unaware])
+            labels, groups = [*labels] * 2, [*groups] * 2
+        model, held_out = fit(evidence, labels, names, groups=groups, **options)
+        if one_to_one is None:
+            one_to_one = _repeated(matches) <= _FEW
+        policy = (
+            Policy.for_f1(held_out, labels, one_to_one=one_to_one)
+            if precision is None
+            else Policy.for_precision(
+                held_out, labels, precision, one_to_one=one_to_one
+            )
+        )
+        return cls(schema, model, policy)
+
+    def score_pairs(
+        self,
+        pairs: Sequence[Pair],
+        background: Iterable[Row] | Comparer = (),
+        *,
+        confirmed: Iterable[tuple[str, str]] = (),
+    ) -> list[Link]:
+        """Judge the pairs given, together, and answer in their order.
+
+        How rare a word is and how strong a rival is are both measured on these pairs, so
+        pass every candidate at once. For only a few pairs, give ``background``, rows of the
+        right-hand list, so that common words are seen to be common. To ask often, count that
+        list once: ``Comparer(engine.schema, (), rows)`` can be passed as the background, and
+        the pairs themselves are then not counted. ``confirmed`` is as for :meth:`link`.
+        """
+        if not pairs:
+            return []
+        rows = _Rows(pairs)
+        if not isinstance(background, Comparer):
+            background = _comparer(self.schema, rows, background)
+        elif background.schema != self.schema:
+            raise ValueError("the background was prepared under another schema")
+        evidence = _evidence(background, rows, self._heeded(confirmed))
+        evidence = evidence[:, self._columns]
+        chances = self.model.probability(evidence).tolist()
+        place = {key: i for i, key in enumerate(rows.keys)}
+        scored = {key: ScoredPair(*key, chances[i]) for key, i in place.items()}
+        verdicts = self._judge([*scored.values()])
+        return [
+            self._link(scored[key], verdicts[scored[key]], evidence[place[key]])
+            for key in rows.keys
+        ]
+
+    def link(
+        self,
+        left: Iterable[Row],
+        right: Iterable[Row],
+        *,
+        limit: int = 20,
+        confirmed: Iterable[tuple[str, str]] = (),
+    ) -> Iterator[Link]:
+        """Yield every pair at least as likely as the policy's ``unsure_from``.
+
+        Each left record is compared with its ``limit`` best candidates. One that appears in
+        no link had no candidate worth a look.
+
+        ``confirmed`` holds the identifiers, left then right, of links a person has already
+        accepted. Each counts against any other link for its records, so give every one there
+        is, not only the new ones. A policy that is not one to one ignores them.
+        """
+        with (
+            tempfile.TemporaryDirectory(prefix="joinless-") as scratch,
+            closing(_Table(left, "left")) as ours,
+            closing(_Table(right, "right")) as theirs,
+        ):
+            if not len(ours) or not len(theirs):
+                return
+            for table in (ours, theirs):
+                table.require(self.schema)
+            comparer = Comparer(self.schema, ours.sample(), theirs.sample())
+            links = Confirmed(self._heeded(confirmed))
+            index = Index.build(theirs, directory=Path(scratch) / "index")
+            compared = _Compared(
+                Path(scratch),
+                len(comparer.names) + len(CONFIRMED),
+                len(ours),
+                len(theirs),
+            )
+            candidates = (
+                (key, found.id)
+                for key, several in index.candidates_many(ours, limit)
+                for found in several
+            )
+            for places, evidence in _compare(comparer, links, ours, theirs, candidates):
+                compared.add(places, evidence)
+
+            place: dict[ScoredPair, int] = {}
+            for start, places, evidence in compared.batches():
+                chances = self.model.probability(evidence[:, self._columns])
+                for i in np.flatnonzero(chances >= self.policy.unsure_from).tolist():
+                    pair = ScoredPair(
+                        ours.at(places[i, 0]),
+                        theirs.at(places[i, 1]),
+                        float(chances[i]),
+                    )
+                    place[pair] = start + i
+            verdicts = self._judge([*place])
+            for pair, i in place.items():
+                yield self._link(pair, verdicts[pair], compared.one(i)[self._columns])
+
+    def _heeded(
+        self, confirmed: Iterable[tuple[str, str]]
+    ) -> Iterable[tuple[str, str]]:
+        return confirmed if self.policy.one_to_one else ()
+
+    def _judge(self, scored: Sequence[ScoredPair]) -> dict[ScoredPair, Verdict]:
+        decide = self.policy.decide
+        verdicts = {pair: decide(pair.probability) for pair in scored}
+        if self.policy.one_to_one:
+            kept, dropped = assign(
+                pair for pair in scored if pair.probability >= self.policy.unsure_from
+            )
+            rival: dict[ScoredPair, float] = {}
+            for pair, winner in dropped:
+                rival[winner] = max(rival.get(winner, 0.0), pair.probability)
+                verdicts[pair] = decide(
+                    pair.probability, winner.probability, displaced=True
+                )
+            for pair in kept:
+                verdicts[pair] = decide(pair.probability, rival.get(pair))
+        return verdicts
+
+    def _link(self, pair: ScoredPair, verdict: Verdict, evidence: Floats) -> Link:
+        shown = {
+            name: value
+            for name, value in zip(self.model.names, evidence.tolist(), strict=True)
+            if not math.isnan(value)
+        }
+        return Link(pair.left, pair.right, pair.probability, *verdict, shown)
+
+    def save(self, path: Path) -> None:
+        document = {
+            "schema": SCHEMA,
+            "fields": [asdict(field) for field in self.schema.fields],
+            "policy": asdict(self.policy),
+            "model": self.model.to_json(),
+        }
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+            if document["schema"] != SCHEMA:
+                raise UnusableModel(
+                    f"expected schema {SCHEMA!r}, found {document['schema']!r}"
+                )
+            fields = [
+                Field(f["left"], f["right"], Role(f["role"]))
+                for f in document["fields"]
+            ]
+            return cls(
+                Schema(tuple(fields)),
+                TreeModel.from_json(document["model"]),
+                Policy(**document["policy"]),
+            )
+        except UnusableModel:
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            raise UnusableModel(
+                f"this is not a whole engine file: {error!r}"
+            ) from error
+
+
+def _repeated(matches: Sequence[tuple[str, str]]) -> float:
+    """The larger share, over the two lists, of matches whose record has another match."""
+    shares = []
+    for records in zip(*matches, strict=True):
+        times = Counter(records)
+        shares.append(sum(times[r] > 1 for r in records) / len(records))
+    return max(shares)
+
+
+class _Rows:
+    """The distinct rows of some pairs."""
+
+    def __init__(self, pairs: Iterable[Pair]) -> None:
+        self.keys: list[tuple[str, str]] = []
+        self.left: dict[str, Row] = {}
+        self.right: dict[str, Row] = {}
+        for left, right in pairs:
+            for name, side, row in (
+                ("left", self.left, left),
+                ("right", self.right, right),
+            ):
+                if side.setdefault(row.id, row) != row:
+                    raise ValueError(
+                        f"identifier {row.id!r} names two different rows of the {name} list"
+                    )
+            self.keys.append((left.id, right.id))
+
+
+def _names(schema: Schema) -> tuple[str, ...]:
+    return evidence_names(schema) + CONFIRMED + RIVALRY
+
+
+def _comparer(schema: Schema, rows: _Rows, background: Iterable[Row] = ()) -> Comparer:
+    return Comparer(schema, rows.left.values(), chain(rows.right.values(), background))
+
+
+def _evidence(
+    comparer: Comparer, rows: _Rows, confirmed: Iterable[tuple[str, str]] = ()
+) -> Floats:
+    """All evidence for pairs held in memory, in the order of ``_names``."""
+    ours = {key: comparer.left(row) for key, row in rows.left.items()}
+    theirs = {key: comparer.right(row) for key, row in rows.right.items()}
+    evidence = comparer.evidence((ours[a], theirs[b]) for a, b in rows.keys)
+    lefts, rights = ({key: i for i, key in enumerate(side)} for side in (ours, theirs))
+    places = np.array([(lefts[a], rights[b]) for a, b in rows.keys], dtype=np.int64)
+    ranked = evidence[:, _RANKED_AT]
+    # A pair given twice must not become its own rival.
+    once = np.unique(places, axis=0, return_index=True)[1]
+    columns = [evidence, Confirmed(confirmed).evidence(rows.keys)]
+    for side, records in enumerate((ours, theirs)):
+        rivals = Rivals(len(records))
+        rivals.add(places[once, side], ranked[once])
+        columns.append(rivals.evidence(places[:, side], ranked))
+    return np.column_stack(columns)
+
+
+def _compare(
+    comparer: Comparer,
+    links: Confirmed,
+    ours: _Table,
+    theirs: _Table,
+    candidates: Iterator[tuple[str, str]],
+) -> Iterator[tuple[Ints, Floats]]:
+    """Evidence for the candidates, a batch at a time, with where each record sits."""
+
+    @lru_cache(maxsize=1)
+    def left(key: str) -> tuple[int, Profile]:
+        place, row = ours.find(key)
+        return place, comparer.left(row)
+
+    @lru_cache(maxsize=_PROFILES)
+    def right(key: str) -> tuple[int, Profile]:
+        place, row = theirs.find(key)
+        return place, comparer.right(row)
+
+    while keys := [*islice(candidates, _BATCH)]:
+        batch = [(left(a), right(b)) for a, b in keys]
+        places = np.array([(a[0], b[0]) for a, b in batch], dtype=np.int64)
+        evidence = comparer.evidence((a[1], b[1]) for a, b in batch)
+        yield places, np.column_stack([evidence, links.evidence(keys)])
+
+
+class _Table:
+    """One list on disk, so that it can be read again, in any order, without being held.
+
+    SQLite's unnamed database is a temporary file that it deletes itself, and that it only
+    writes to once the list outgrows its cache.
+    """
+
+    def __init__(self, rows: Iterable[Row], side: str) -> None:
+        self._side = side
+        self._size = 0
+        self._db = sqlite3.connect("")
+        self._db.execute(
+            "CREATE TABLE rows (place INTEGER PRIMARY KEY, id TEXT UNIQUE, fields)"
+        )
+        try:
+            for row in rows:
+                self._insert(row)
+        except BaseException:
+            self.close()
+            raise
+
+    def _insert(self, row: Row) -> None:
+        values = self._size, row.id, json.dumps(dict(row.fields))
+        try:
+            self._db.execute("INSERT INTO rows VALUES (?, ?, ?)", values)
+        except sqlite3.IntegrityError as error:
+            raise ValueError(
+                f"identifier {row.id!r} is used by more than one row of the {self._side} list"
+            ) from error
+        self._size += 1
+
+    def require(self, schema: Schema) -> None:
+        """Refuse a list whose title is missing: it would otherwise just match nothing."""
+        titles = (getattr(f, self._side) for f in schema.paired if f.role is Role.TITLE)
+        missing = set(titles)
+        for row in self:
+            missing -= row.fields.keys()
+            if not missing:
+                return
+        raise ValueError(
+            f"the {self._side} list has no column {min(missing)!r}, which names its records; "
+            f"its first row has {sorted(next(iter(self)).fields)}"
+        )
+
+    def close(self) -> None:
+        self._db.close()
+
+    def __len__(self) -> int:
+        return self._size
+
+    def __iter__(self) -> Iterator[Row]:
+        return self._every(1)
+
+    def sample(self) -> Iterator[Row]:
+        """Rows spread evenly over the list, which may well be sorted."""
+        return self._every(self._size // _SAMPLE + 1)
+
+    def _every(self, step: int) -> Iterator[Row]:
+        found = self._db.execute(
+            "SELECT id, fields FROM rows WHERE place % ? = 0 ORDER BY place", (step,)
+        )
+        return (Row(key, json.loads(fields)) for key, fields in found)
+
+    def find(self, key: str) -> tuple[int, Row]:
+        place, fields = self._db.execute(
+            "SELECT place, fields FROM rows WHERE id = ?", (key,)
+        ).fetchone()
+        return place, Row(key, json.loads(fields))
+
+    def at(self, place: int) -> str:
+        found = self._db.execute("SELECT id FROM rows WHERE place = ?", (int(place),))
+        return str(found.fetchone()[0])
+
+
+class _Compared:
+    """Compared pairs on disk, and in memory only what each record's best rivals scored."""
+
+    def __init__(self, directory: Path, width: int, lefts: int, rights: int) -> None:
+        self._width = width
+        self._rivals = Rivals(lefts), Rivals(rights)
+        self._files = directory / "places", directory / "evidence"
+        for file in self._files:
+            file.touch()
+
+    def add(self, places: Ints, evidence: Floats) -> None:
+        with self._files[0].open("ab") as out:
+            places.tofile(out)
+        with self._files[1].open("ab") as out:
+            evidence.tofile(out)
+        for side, rivals in enumerate(self._rivals):
+            rivals.add(places[:, side], evidence[:, _RANKED_AT])
+
+    def batches(self) -> Iterator[tuple[int, Ints, Floats]]:
+        """Every pair in order, now that all rivals are known: start, places, evidence."""
+        start = 0
+        while len(places := self._places(start, _BATCH)):
+            yield start, places, self._with_rivalry(start, places)
+            start += len(places)
+
+    def one(self, place: int) -> Floats:
+        return self._with_rivalry(place, self._places(place, 1))[0]
+
+    def _places(self, start: int, count: int) -> Ints:
+        found = np.fromfile(self._files[0], np.int64, 2 * count, offset=16 * start)
+        return found.reshape(-1, 2)
+
+    def _with_rivalry(self, start: int, places: Ints) -> Floats:
+        evidence = np.fromfile(
+            self._files[1],
+            np.float32,
+            len(places) * self._width,
+            offset=4 * start * self._width,
+        ).reshape(-1, self._width)
+        ranked = evidence[:, _RANKED_AT]
+        return np.column_stack(
+            [evidence]
+            + [
+                r.evidence(places[:, side], ranked)
+                for side, r in enumerate(self._rivals)
+            ]
+        )
