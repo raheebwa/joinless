@@ -56,7 +56,26 @@ joinless link customers.csv suppliers.csv --model model.json -o links.csv
 
 [docs/engine.md](docs/engine.md) covers the file formats, every command and the server.
 Its accuracy is judged on public benchmarks whose test answers its builders cannot read
-([evals/](evals/)). No test result has been published yet.
+([evals/](evals/)). F1, where 100 is perfect:
+
+| Sealed test | Joinless | 95% interval | Best published | Reached |
+|---|---|---|---|---|
+| Abt-Buy | 97.8 | 96.0 to 99.2 | 97.6 | yes |
+| WDC Products, unseen | 96.0 | 94.7 to 97.2 | 91.6 | yes |
+| Amazon-Google | 84.1 | 80.4 to 87.4 | 81.7 | yes |
+| DBLP-Scholar | 95.8 | 94.9 to 96.7 | 96.2 | no |
+| Walmart-Amazon | 93.7 | 91.0 to 96.1 | 94.2 | no |
+
+Only the WDC lead is larger than the margin of error. The comparison is also not like for like:
+published systems judge each pair alone, while Joinless weighs a pair against the other candidates
+of its two records and, except on WDC, the matches already confirmed in the training pairs, as it
+would on a real list. These figures need the local model that reads doubtful pairs. Every
+submission, the pair-alone ones included, is in
+[evals/results/sealed.json](evals/results/sealed.json).
+
+Public benchmarks are old, and the local model may have seen them. So the engine is now frozen
+([evals/results/freeze.json](evals/results/freeze.json)) and will be tested on real pairs that did
+not exist at that date. That result is not in yet.
 
 ## The question
 

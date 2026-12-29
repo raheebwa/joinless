@@ -33,6 +33,8 @@ warns nobody.
   legal advice, and finding nobody is not clearance. Ships need an IMO number to match.
 - `evals/`: public benchmarks with their test answers held by a separate scorer,
   and tooling to collect, label twice and score real pairs newer than a frozen engine.
+- Sealed test results for the engine, and the record of what was frozen for the test on
+  fresh pairs (`evals/results/`).
 
 ### Changed
 

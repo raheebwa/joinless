@@ -1,0 +1,58 @@
+{
+ "frozen_on": "2026-12-29",
+ "engine_commit": "01c6e6aa1e23dca89222714af295bfb914ee1b45",
+ "engine_sha256": "c33e147ac9e6471efeef8cad5ffafed985070eb948f214a07709f793d0fb09f5",
+ "reader": {
+  "checkpoint": "perplexity-ai/pplx-decider-flash-v1.3",
+  "revision": "3df8d577c17facbdc995536bfb65785f1582a1e6",
+  "converted_sha256": "03cd84e33d98d5ea73fa52fbd734e53f966bf4a0a9b2f1597e551cec6bedbd90"
+ },
+ "models": {
+  "joinless": {
+   "companies": "091254d67248f871196a6e61a9a181ed35a201e39952fd144ecb1320a51513d8",
+   "papers": "a8d45491e312d5e80ff7fcbf6d45f7d5a2c5b93fdf2ac9952b131d3cdec8da11",
+   "products": "0f50ef39431ddc37bff83ed7aa5a1aa6864d695f4a6a18c5c62fbb035257f047"
+  },
+  "joinless-careful": {
+   "companies": "b62f67b8504eba371c70243a129990858f7ecafd75e79845297b86ec660fed9c",
+   "papers": "4a7873af993ea419d4bb2b54fba2fa958cdd48a2992b51962c99a138eb5c1876",
+   "products": "2c2e6519e11c3add9b45a5560b23bdd77aad02bed245aebff0743075b1323edb"
+  }
+ },
+ "fitted_on": {
+  "companies/train": "cc1c6f00f5fde8578faab8fae321d1076e306352e615e45315f9253da3d709aa",
+  "companies/valid": "03a81acea896d314362c401575901dde53446e035987cb1d63dd74fd542cfdb3",
+  "papers/train": "b4134ff98886a30e69c241bbda2a736118fda8f4db9380e4a1d2f06185495f12",
+  "papers/valid": "c2fcefdf7df7ecaf1c030683d511d69805969cacf553c616469065a7c9c23152",
+  "products/train": "ade6f202484b7bbf008ba4d409114e0675c0de79b3b36a77f94157ffe23262b5",
+  "products/valid": "d4af830bbfdd32a8040efcda86441b9d6385f68eeeab73f5a0e217e5abe10165"
+ },
+ "final_test": {
+  "collect_from": "2027-01-08",
+  "collect_until": "2027-01-11",
+  "since": "2026-12-29",
+  "seed": 20261229,
+  "domains": [
+   "companies",
+   "papers",
+   "products"
+  ],
+  "pairs_each": 260,
+  "labelled_by": "two people who do not see each other's answers, a third where they differ",
+  "systems": [
+   "joinless",
+   "joinless-fast",
+   "joinless-careful",
+   "joinless-careful-fast",
+   "splink",
+   "dedupe"
+  ],
+  "main_figure": "f1_weighted of joinless per domain, with its interval, beside wrong and missed links per 1,000 records",
+  "expected_from_validation": {
+   "companies": 96.0,
+   "papers": 99.6,
+   "products": 50.8
+  },
+  "held": "the fresh interval reaches the validation figure"
+ }
+}

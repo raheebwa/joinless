@@ -1,0 +1,277 @@
+{
+ "about": "Every submission to the sealed scorer so far, in full. The scorer allows ten per benchmark and logs each one. \"research bench\" is code outside this repository that also used the reader's hidden states.",
+ "best_published": {
+  "abt-buy": 97.64,
+  "amazon-google": 81.69,
+  "walmart-amazon": 94.23,
+  "dblp-scholar": 96.22,
+  "wdc-unseen": 91.58
+ },
+ "submissions": [
+  {
+   "at": "2026-12-28T18:50:43+00:00",
+   "benchmark": "abt-buy",
+   "attempt": 1,
+   "note": "first try, each pair alone: fast evidence + frozen local model, method fixed on validation (96.8)",
+   "sha256": "f365cb26a1c600dc3118500d9b15f6c78a173a192fd5a0dc35a7204db0c3f75e",
+   "pairs": 1916,
+   "precision": 98.99,
+   "recall": 95.63,
+   "f1": 97.28,
+   "f1_ci95": [
+    95.48,
+    98.77
+   ],
+   "unsure": 0,
+   "f1_when_sure": 97.28,
+   "by": "research bench"
+  },
+  {
+   "at": "2026-12-28T18:50:44+00:00",
+   "benchmark": "abt-buy",
+   "attempt": 2,
+   "note": "first try, rivals and confirmed training links in view, method fixed on validation (97.8)",
+   "sha256": "94719df0ce534690b7564fdaacffe715cc64e2845f777dc7e1cc52dfc0e53abe",
+   "pairs": 1916,
+   "precision": 99.03,
+   "recall": 99.03,
+   "f1": 99.03,
+   "f1_ci95": [
+    97.98,
+    99.78
+   ],
+   "unsure": 0,
+   "f1_when_sure": 99.03,
+   "by": "research bench"
+  },
+  {
+   "benchmark": "abt-buy",
+   "attempt": 3,
+   "note": "the package's own engine at commit 01c6e6a, evals/benchmark.py, rivals and confirmed links in view",
+   "sha256": "f8d51759d0e9046ff6a3c0fb6ab6731fdc16e30e7a55fceadb8dbc33d9daa1d2",
+   "pairs": 1916,
+   "precision": 100.0,
+   "recall": 95.63,
+   "f1": 97.77,
+   "f1_ci95": [
+    96.0,
+    99.16
+   ],
+   "unsure": 0,
+   "f1_when_sure": 97.77,
+   "by": "package"
+  },
+  {
+   "at": "2026-12-28T20:45:46+00:00",
+   "benchmark": "amazon-google",
+   "attempt": 1,
+   "note": "first try, each pair alone; validation 79.1",
+   "sha256": "ad1a80e49bf219d9f2b4b81c4a0d74cda697d3ea29283a802b6e0feff0a6899e",
+   "pairs": 2293,
+   "precision": 78.33,
+   "recall": 88.03,
+   "f1": 82.9,
+   "f1_ci95": [
+    79.14,
+    86.41
+   ],
+   "unsure": 0,
+   "f1_when_sure": 82.9,
+   "by": "research bench"
+  },
+  {
+   "at": "2026-12-28T20:45:46+00:00",
+   "benchmark": "amazon-google",
+   "attempt": 2,
+   "note": "first try, rivals and confirmed links in view; validation 82.2",
+   "sha256": "c5aaa05d7a87cbc42abd0eb064c23893f7abf90c9d692849aa4d279c852f8566",
+   "pairs": 2293,
+   "precision": 79.85,
+   "recall": 91.45,
+   "f1": 85.26,
+   "f1_ci95": [
+    82.03,
+    88.3
+   ],
+   "unsure": 0,
+   "f1_when_sure": 85.26,
+   "by": "research bench"
+  },
+  {
+   "benchmark": "amazon-google",
+   "attempt": 3,
+   "note": "the package's own engine at commit 01c6e6a, evals/benchmark.py, rivals and confirmed links in view",
+   "sha256": "ac182abc23274d29723a93244c716bbbfcc8d092ae1485917f536ea0a48a043d",
+   "pairs": 2293,
+   "precision": 83.26,
+   "recall": 85.04,
+   "f1": 84.14,
+   "f1_ci95": [
+    80.4,
+    87.37
+   ],
+   "unsure": 0,
+   "f1_when_sure": 84.14,
+   "by": "package"
+  },
+  {
+   "at": "2026-12-28T20:45:45+00:00",
+   "benchmark": "dblp-scholar",
+   "attempt": 1,
+   "note": "first try, each pair alone; validation 97.0",
+   "sha256": "375da4c9dffddaf87758946af02dc462da34a89a6a43fe16e305afccb8ebb426",
+   "pairs": 5742,
+   "precision": 95.82,
+   "recall": 96.45,
+   "f1": 96.13,
+   "f1_ci95": [
+    95.31,
+    96.97
+   ],
+   "unsure": 0,
+   "f1_when_sure": 96.13,
+   "by": "research bench"
+  },
+  {
+   "at": "2026-12-28T20:45:45+00:00",
+   "benchmark": "dblp-scholar",
+   "attempt": 2,
+   "note": "first try, rivals and confirmed links in view; validation 96.8",
+   "sha256": "1f1985836039f9a64740c9a527a0639a9503d4bc34eb5ead9a6a2259618708c4",
+   "pairs": 5742,
+   "precision": 94.95,
+   "recall": 96.73,
+   "f1": 95.83,
+   "f1_ci95": [
+    94.96,
+    96.65
+   ],
+   "unsure": 0,
+   "f1_when_sure": 95.83,
+   "by": "research bench"
+  },
+  {
+   "benchmark": "dblp-scholar",
+   "attempt": 3,
+   "note": "the package's own engine at commit 01c6e6a, evals/benchmark.py, rivals and confirmed links in view",
+   "sha256": "0989372a16295a693df40489b77519ee842adf24cda2d8b4fed8e7758f8a4aba",
+   "pairs": 5742,
+   "precision": 94.87,
+   "recall": 96.82,
+   "f1": 95.84,
+   "f1_ci95": [
+    94.93,
+    96.67
+   ],
+   "unsure": 0,
+   "f1_when_sure": 95.84,
+   "by": "package"
+  },
+  {
+   "at": "2026-12-28T19:07:54+00:00",
+   "benchmark": "walmart-amazon",
+   "attempt": 1,
+   "note": "first try, each pair alone; validation 91.8",
+   "sha256": "9de0ed95e536ded02c79b5f0ecbc4658d1358d5c3f7425bfcf7094ab8fa620b3",
+   "pairs": 2049,
+   "precision": 93.16,
+   "recall": 91.71,
+   "f1": 92.43,
+   "f1_ci95": [
+    89.44,
+    94.93
+   ],
+   "unsure": 0,
+   "f1_when_sure": 92.43,
+   "by": "research bench"
+  },
+  {
+   "at": "2026-12-28T19:07:54+00:00",
+   "benchmark": "walmart-amazon",
+   "attempt": 2,
+   "note": "first try, rivals and confirmed training links in view; validation 92.3",
+   "sha256": "0ac3aba9816702aef26312bbadd7cf970876124400713a3c155203bd8be7f147",
+   "pairs": 2049,
+   "precision": 95.14,
+   "recall": 91.19,
+   "f1": 93.12,
+   "f1_ci95": [
+    90.22,
+    95.41
+   ],
+   "unsure": 0,
+   "f1_when_sure": 93.12,
+   "by": "research bench"
+  },
+  {
+   "benchmark": "walmart-amazon",
+   "attempt": 3,
+   "note": "the package's own engine at commit 01c6e6a, evals/benchmark.py, rivals and confirmed links in view",
+   "sha256": "a24536ffb2be16fb15cd813ef022ee7b3c9024deec5924cbe2616c0561225d64",
+   "pairs": 2049,
+   "precision": 94.71,
+   "recall": 92.75,
+   "f1": 93.72,
+   "f1_ci95": [
+    91.01,
+    96.09
+   ],
+   "unsure": 0,
+   "f1_when_sure": 93.72,
+   "by": "package"
+  },
+  {
+   "at": "2026-12-28T19:34:27+00:00",
+   "benchmark": "wdc-unseen",
+   "attempt": 1,
+   "note": "first try, each pair alone; validation 81.3",
+   "sha256": "96361ea03aee3c6592b29aae622b663d731cb75ad9f9dc298be62bc70309d7eb",
+   "pairs": 4500,
+   "precision": 84.14,
+   "recall": 83.8,
+   "f1": 83.97,
+   "f1_ci95": [
+    81.62,
+    86.26
+   ],
+   "unsure": 0,
+   "f1_when_sure": 83.97,
+   "by": "research bench"
+  },
+  {
+   "at": "2026-12-28T19:34:28+00:00",
+   "benchmark": "wdc-unseen",
+   "attempt": 2,
+   "note": "first try, rivals in view and at most one link per record; validation about 94.9",
+   "sha256": "a1213ba771c90a4387fd2cb00441424f9958ed077c646d7d5e4646983fff9e14",
+   "pairs": 4500,
+   "precision": 97.19,
+   "recall": 97.0,
+   "f1": 97.1,
+   "f1_ci95": [
+    95.93,
+    98.06
+   ],
+   "unsure": 0,
+   "f1_when_sure": 97.1,
+   "by": "research bench"
+  },
+  {
+   "benchmark": "wdc-unseen",
+   "attempt": 3,
+   "note": "the package's own engine at commit 01c6e6a, evals/benchmark.py, rivals and confirmed links in view",
+   "sha256": "297bc59e7ba81c880d4c49462ddbe5d3bd05c75eaad300ddb14e69d45eb9fc4c",
+   "pairs": 4500,
+   "precision": 97.53,
+   "recall": 94.6,
+   "f1": 96.04,
+   "f1_ci95": [
+    94.7,
+    97.18
+   ],
+   "unsure": 23,
+   "f1_when_sure": 97.13,
+   "by": "package"
+  }
+ ]
+}
