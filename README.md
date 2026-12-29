@@ -58,19 +58,20 @@ joinless link customers.csv suppliers.csv --model model.json -o links.csv
 Its accuracy is judged on public benchmarks whose test answers its builders cannot read
 ([evals/](evals/)). F1, where 100 is perfect:
 
-| Sealed test | Joinless | 95% interval | Best published | Reached |
+| Sealed test | Joinless, list in view | 95% interval | Best published | Joinless, each pair alone |
 |---|---|---|---|---|
-| Abt-Buy | 97.8 | 96.0 to 99.2 | 97.6 | yes |
-| WDC Products, unseen | 96.0 | 94.7 to 97.2 | 91.6 | yes |
-| Amazon-Google | 84.1 | 80.4 to 87.4 | 81.7 | yes |
-| DBLP-Scholar | 95.8 | 94.9 to 96.7 | 96.2 | no |
-| Walmart-Amazon | 93.7 | 91.0 to 96.1 | 94.2 | no |
+| Abt-Buy | **97.8** | 96.0 to 99.2 | 97.6 | 94.0 |
+| WDC Products, unseen | **96.0** | 94.7 to 97.2 | 91.6 | 84.1 |
+| Amazon-Google | **84.1** | 80.4 to 87.4 | 81.7 | 78.2 |
+| DBLP-Scholar | 95.8 | 94.9 to 96.7 | 96.2 | 95.4 |
+| Walmart-Amazon | 93.7 | 91.0 to 96.1 | 94.2 | 91.7 |
 
-Only the WDC lead is larger than the margin of error. The comparison is also not like for like:
-published systems judge each pair alone, while Joinless weighs a pair against the other candidates
-of its two records and, except on WDC, the matches already confirmed in the training pairs, as it
-would on a real list. These figures need the local model that reads doubtful pairs. Every
-submission, the pair-alone ones included, is in
+With the list in view it passes the best published score on three of five, and only the WDC lead is
+larger than the margin of error. That is not like for like: published systems judge each pair
+alone, and on that protocol, the last column, Joinless passes none. With the list in view it weighs
+a pair against the other candidates of its two records and, except on WDC, the matches already
+confirmed in the training pairs, as it would on a real list. All these figures need the local model
+that reads doubtful pairs. Every submission is in
 [evals/results/sealed.json](evals/results/sealed.json).
 
 Public benchmarks are old, and the local model may have seen them. So the engine is now frozen
